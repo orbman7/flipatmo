@@ -1,7 +1,7 @@
 Unreleased:
 
 - CO2 calibration: two values in a row below 420 ppm from a calibrated module give its new fresh air level at once. Entered values start at 420 ppm.
-- Screensaver: after 1 minute without a key press in the list, shows the temperature, the highest CO2 level, the state of the nearest module or all its values, depending on the screen. Config sets 30 s or 2 minutes, or turns it off. A high CO2 level is shown white on black, and one above 800 ppm with the name of the module.
+- Screensaver: after 1 minute without a key press in the list, shows the temperature, the highest CO2 level, the state of the nearest device or all its values (for a base station its modules with the outdoor and average indoor values), depending on the screen. Config sets 30 s or 2 minutes, or turns it off. A high CO2 level is shown white on black, and one above 800 ppm with the name of the module.
 - The list screens have titles: "CO2 overview", "Locate module" (was "Find a module") and "Module status", in this order.
 - Locate module: the arrow only counts signals of the last minute.
 - The history report no longer leaves out a base station with a single record.
