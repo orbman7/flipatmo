@@ -221,7 +221,7 @@ typedef struct {
     ViewPort* saver; /* the screensaver */
     uint8_t saver_index; /* in saver_seconds[] */
     bool saver_shown;
-    uint32_t saver_id; /* module shown last */
+    uint32_t saver_id; /* device shown last */
     uint32_t saver_usual_id; /* the same, unless that one stands in for this one */
     FuriPubSub* input_events;
     FuriPubSubSubscription* input_subscription;
@@ -366,6 +366,8 @@ void draw_main(Canvas* canvas, void* context);
 /* Tom Thumb 4x6 for compact labels */
 extern const uint8_t u8g2_font_tom_thumb_4x6_tr[];
 void draw_detail(Canvas* canvas, void* context);
+const char* wind_dir_cardinal(float deg);
+void draw_wind_rose(Canvas* canvas, int32_t cx, int32_t cy, int32_t r, int32_t deg);
 bool main_input_callback(InputEvent* event, void* context);
 bool detail_input_callback(InputEvent* event, void* context);
 

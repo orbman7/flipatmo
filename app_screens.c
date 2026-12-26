@@ -70,7 +70,7 @@ static void format_temp_hum(const NetatmoReading* data, bool fahrenheit, char* o
     snprintf(out, size, "%s %s", temp, hum);
 }
 
-static const char* wind_dir_cardinal(float deg) {
+const char* wind_dir_cardinal(float deg) {
     static const char* const dirs[16] = {
         "N",
         "NNE",
@@ -519,7 +519,7 @@ const uint8_t u8g2_font_tom_thumb_4x6_tr[711] =
     "\310\254\221\6{\7\227\310\251:\12|\6\265\310(\1}\10\227\310\310\234\222\2~\6\213\313\215\4\0"
     "\0\0\4\377\377\0";
 
-static void draw_wind_rose(Canvas* canvas, int32_t cx, int32_t cy, int32_t r, int32_t deg) {
+void draw_wind_rose(Canvas* canvas, int32_t cx, int32_t cy, int32_t r, int32_t deg) {
     canvas_draw_circle(canvas, cx, cy, r);
 
     int32_t s = sin_deg_q8(deg);

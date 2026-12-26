@@ -1,45 +1,52 @@
-/* Screensaver: the temperature or CO2 level in large digits when no key was pressed for a
- * while. */
+/* Screensaver: shows the main value of the current list screen in large digits or icons
+ * when no key was pressed for a while. */
 #include "app.h"
 
-/* The shown module only changes for one that is this much stronger, so that two at
+/* The shown device only changes for one that is this much stronger, so that two at
  * the same distance do not take turns. */
 #define SAVER_STRONGER_DB 6
-
-#define DIGIT_TOP    7
-#define DIGIT_HEIGHT 50
-#define DIGIT_WIDTH  25 /* less if the number does not fit */
-#define DIGIT_LINE   7
-#define DIGIT_GAP    4
-#define TEMP_WIDTH   10 /* of the unit */
-#define CO2_WIDTH    20
 
 /* An older value is never shown. */
 #define SAVER_MAX_AGE_MS (15 * 60 * 1000)
 
-static bool has_recent_temp(const Sensor* sensor) {
-    return (sensor->data.fields & NetatmoFieldTemp) &&
-           furi_get_tick() - sensor->last_reading <= SAVER_MAX_AGE_MS;
+/* --- What to show ------------------------------------------------------- */
+
+static bool is_recent(uint32_t tick) {
+    return furi_get_tick() - tick <= SAVER_MAX_AGE_MS;
 }
 
-/* The nearest outdoor module, by its signal as in "Locate module", or the nearest other
- * one if no outdoor module is in reach.  NULL if there is no recent temperature.  While
- * the usual module is silent, another one takes its place, but only until it is heard
- * again.  The caller holds the mutex. */
-static const Sensor* nearest_temp(App* app) {
+/* Whether a device has something recent to show on the current list screen */
+static bool can_show(const App* app, const Sensor* sensor) {
+    uint8_t fields = sensor->data.fields;
+    if(app->list_reading == ListReadingValue) {
+        return (fields & NetatmoFieldTemp) && is_recent(sensor->last_reading);
+    }
+    if(sensor->data.kind == NetatmoKindBase) return is_recent(sensor->last_seen);
+    uint8_t needed = app->list_reading == ListReadingModule ? NetatmoFieldBattery :
+                                                              NetatmoFieldTemp | NetatmoFieldWind;
+    return (fields & needed) && is_recent(sensor->last_reading);
+}
+
+/* The nearest device by its signal, but with temperatures an outdoor module comes before
+ * all others.  NULL if there is none with a recent value.  While the usual one is silent,
+ * another one takes its place, but only until it is heard again.  The caller holds the
+ * mutex. */
+static const Sensor* nearest(App* app) {
     bool usual_silent = false;
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
         const Sensor* sensor = &app->sensors[i];
-        if(sensor->data.id == app->saver_usual_id) usual_silent = !has_recent_temp(sensor);
+        if(sensor->data.id == app->saver_usual_id) usual_silent = !can_show(app, sensor);
     }
     uint32_t preferred = usual_silent ? app->saver_id : app->saver_usual_id;
     const Sensor* best = NULL;
     int best_score = 0;
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
         const Sensor* sensor = &app->sensors[i];
-        if(!has_recent_temp(sensor)) continue;
+        if(!can_show(app, sensor)) continue;
         int score = sensor->rssi;
-        if(sensor->data.kind == NetatmoKindOutdoor) score += 1000;
+        if(app->list_reading == ListReadingValue && sensor->data.kind == NetatmoKindOutdoor) {
+            score += 1000;
+        }
         if(sensor->data.id == preferred) score += SAVER_STRONGER_DB;
         if(!best || score > best_score) {
             best = sensor;
@@ -51,102 +58,315 @@ static const Sensor* nearest_temp(App* app) {
     return best;
 }
 
-/* The highest recent CO2 level of all calibrated modules in ppm, 0 if there is none.  The
- * caller holds the mutex. */
+/* CO2 level in ppm, 0 if the module is not calibrated or the value is old */
+static uint16_t recent_co2(const Sensor* sensor) {
+    return is_recent(sensor->last_co2) ? sensor->co2_ppm : 0;
+}
+
+/* The highest one of all modules.  The caller holds the mutex. */
 static uint16_t highest_co2(const App* app) {
     uint16_t highest = 0;
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        const Sensor* sensor = &app->sensors[i];
-        if(furi_get_tick() - sensor->last_co2 > SAVER_MAX_AGE_MS) continue;
-        /* 0 without a calibration */
-        if(sensor->co2_ppm > highest) highest = sensor->co2_ppm;
+        uint16_t ppm = recent_co2(&app->sensors[i]);
+        if(ppm > highest) highest = ppm;
     }
     return highest;
 }
 
-/* What to show for the current list screen.  False if there is nothing. */
-static bool saver_text(App* app, char* text, size_t size, bool* co2) {
-    bool found = false;
-    furi_mutex_acquire(app->mutex, FuriWaitForever);
-    *co2 = app->list_reading == ListReadingCo2;
-    if(*co2) {
-        uint16_t ppm = highest_co2(app);
-        found = ppm != 0;
-        snprintf(text, size, "%u", ppm);
-    } else if(app->list_reading == ListReadingValue) {
-        const Sensor* sensor = nearest_temp(app);
-        found = sensor != NULL;
-        float temp = found ? sensor->data.temp_c : 0;
-        if(app->fahrenheit) temp = netatmo_fahrenheit(temp);
-        if(temp > -0.05f && temp < 0) temp = 0; /* not "-0.0" */
-        snprintf(text, size, "%.1f", (double)temp);
+/* The modules that a base station polls, by their type */
+typedef struct {
+    uint8_t outdoor;
+    uint8_t indoor;
+    uint8_t wind;
+    uint8_t other; /* undocumented, or not received yet */
+} ModuleTypes;
+
+/* The base only sends the last byte of their IDs; the types come from their own frames.
+ * The caller holds the mutex. */
+static ModuleTypes linked_types(const App* app, const NetatmoReading* base) {
+    ModuleTypes types = {0};
+    for(uint8_t i = 0; i < base->link_count; ++i) {
+        NetatmoKind kind = NetatmoKindModule;
+        for(uint8_t j = 0; j < app->sensor_count; ++j) {
+            const NetatmoReading* data = &app->sensors[j].data;
+            if(data->kind == NetatmoKindBase || data->sync != base->sync) continue;
+            if((data->id & 0xFF) == base->links[i].module) kind = data->kind;
+        }
+        if(kind == NetatmoKindOutdoor) {
+            types.outdoor++;
+        } else if(kind == NetatmoKindIndoor) {
+            types.indoor++;
+        } else if(kind == NetatmoKindWind) {
+            types.wind++;
+        } else {
+            types.other++;
+        }
     }
-    furi_mutex_release(app->mutex);
-    return found;
+    return types;
 }
 
-static uint8_t char_width(char c, uint8_t digit_width) {
-    if(c == '.' || c == '1') return DIGIT_LINE;
-    if(c == '-') return digit_width / 2 + 1;
-    return digit_width;
+/* --- Large digits ------------------------------------------------------- */
+
+typedef struct {
+    uint8_t top;
+    uint8_t height;
+    uint8_t width; /* of a digit */
+    uint8_t line;
+    uint8_t gap;
+} Digits;
+
+static const Digits full_digits = {.top = 7, .height = 50, .width = 25, .line = 7, .gap = 4};
+static const Digits large_digits = {.top = 2, .height = 42, .width = 21, .line = 6, .gap = 4};
+/* Two rows */
+static const Digits upper_digits = {.top = 0, .height = 35, .width = 18, .line = 5, .gap = 4};
+static const Digits lower_digits = {.top = 42, .height = 21, .width = 12, .line = 4, .gap = 3};
+
+static uint8_t char_width(char c, const Digits* digits) {
+    if(c == '.' || c == '1') return digits->line;
+    if(c == '-') return digits->width / 2 + 1;
+    return digits->width;
 }
 
-static uint8_t text_width(const char* text, uint8_t digit_width) {
+static uint8_t text_width(const char* text, const Digits* digits) {
     uint8_t width = 0;
     for(const char* c = text; *c; ++c)
-        width += char_width(*c, digit_width) + DIGIT_GAP;
+        width += char_width(*c, digits) + digits->gap;
     return width;
 }
 
 /* A digit of seven segments; also '-' and '.' */
-static void draw_char(Canvas* canvas, uint8_t x, char c, uint8_t width) {
+static void draw_char(Canvas* canvas, uint8_t x, char c, const Digits* digits) {
     /* Bits: top, upper right, lower right, bottom, lower left, upper left, middle */
     static const uint8_t segments[] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f};
-    const uint8_t half = (DIGIT_HEIGHT + DIGIT_LINE) / 2;
-    const uint8_t middle = DIGIT_TOP + (DIGIT_HEIGHT - DIGIT_LINE) / 2;
-    const uint8_t bottom = DIGIT_TOP + DIGIT_HEIGHT - DIGIT_LINE;
+    const uint8_t line = digits->line;
+    const uint8_t top = digits->top;
+    const uint8_t width = char_width(c, digits);
+    const uint8_t middle = top + (digits->height - line) / 2;
+    const uint8_t bottom = top + digits->height - line;
+    const uint8_t upper = middle + line - top;
+    const uint8_t lower = bottom + line - middle;
     if(c == '.') {
-        canvas_draw_rbox(canvas, x, bottom, DIGIT_LINE, DIGIT_LINE, 2);
+        canvas_draw_rbox(canvas, x, bottom, line, line, 2);
         return;
     }
     uint8_t on = c == '-' ? 0x40 : c >= '0' && c <= '9' ? segments[c - '0'] : 0;
-    uint8_t right = x + width - DIGIT_LINE;
-    if(on & 0x01) canvas_draw_rbox(canvas, x, DIGIT_TOP, width, DIGIT_LINE, 2);
-    if(on & 0x40) canvas_draw_rbox(canvas, x, middle, width, DIGIT_LINE, 2);
-    if(on & 0x08) canvas_draw_rbox(canvas, x, bottom, width, DIGIT_LINE, 2);
-    if(on & 0x20) canvas_draw_rbox(canvas, x, DIGIT_TOP, DIGIT_LINE, half, 2);
-    if(on & 0x02) canvas_draw_rbox(canvas, right, DIGIT_TOP, DIGIT_LINE, half, 2);
-    if(on & 0x10) canvas_draw_rbox(canvas, x, middle, DIGIT_LINE, half + 1, 2);
-    if(on & 0x04) canvas_draw_rbox(canvas, right, middle, DIGIT_LINE, half + 1, 2);
+    uint8_t right = x + width - line;
+    if(on & 0x01) canvas_draw_rbox(canvas, x, top, width, line, 2);
+    if(on & 0x40) canvas_draw_rbox(canvas, x, middle, width, line, 2);
+    if(on & 0x08) canvas_draw_rbox(canvas, x, bottom, width, line, 2);
+    if(on & 0x20) canvas_draw_rbox(canvas, x, top, line, upper, 2);
+    if(on & 0x02) canvas_draw_rbox(canvas, right, top, line, upper, 2);
+    if(on & 0x10) canvas_draw_rbox(canvas, x, middle, line, lower, 2);
+    if(on & 0x04) canvas_draw_rbox(canvas, right, middle, line, lower, 2);
+}
+
+/* In the middle of the space from x on, with free space for a unit at its right.  The digits
+ * get narrower if needed.  Returns where the unit goes. */
+static uint8_t draw_number(
+    Canvas* canvas,
+    uint8_t x,
+    uint8_t space,
+    uint8_t unit_width,
+    const char* text,
+    Digits digits) {
+    while(text_width(text, &digits) + unit_width > space)
+        digits.width--;
+    x += (space - text_width(text, &digits) - unit_width) / 2;
+    for(const char* c = text; *c; ++c) {
+        draw_char(canvas, x, *c, &digits);
+        x += char_width(*c, &digits) + digits.gap;
+    }
+    return x;
+}
+
+/* --- The screens -------------------------------------------------------- */
+
+/* Only the numbers are large; units and names are as small as possible. */
+static void draw_tiny(Canvas* canvas, uint8_t x, uint8_t y, Align align, const char* text) {
+    canvas_set_custom_u8g2_font(canvas, u8g2_font_tom_thumb_4x6_tr);
+    canvas_draw_str_aligned(canvas, x, y, align, AlignBottom, text);
+}
+
+/* For names: in the tiny font, N and W look like M. */
+static void draw_small(Canvas* canvas, uint8_t x, uint8_t y, Align align, const char* text) {
+    canvas_set_font(canvas, FontSecondary);
+    canvas_draw_str_aligned(canvas, x, y, align, AlignBottom, text);
+}
+
+static void draw_temp(Canvas* canvas, float celsius, bool fahrenheit, const Digits* digits) {
+    char text[12];
+    float temp = fahrenheit ? netatmo_fahrenheit(celsius) : celsius;
+    if(temp > -0.05f && temp < 0) temp = 0; /* not "-0.0" */
+    snprintf(text, sizeof(text), "%.1f", (double)temp);
+    uint8_t x = draw_number(canvas, 0, 128, 10, text, *digits);
+    canvas_draw_circle(canvas, x + 2, digits->top + 2, 2);
+    canvas_set_font(canvas, FontPrimary);
+    canvas_draw_str(canvas, x, digits->top + 17, fahrenheit ? "F" : "C");
+}
+
+static void draw_co2(Canvas* canvas, uint16_t ppm) {
+    char text[12];
+    snprintf(text, sizeof(text), "%u", ppm);
+    uint8_t x = draw_number(canvas, 0, 128, 20, text, full_digits);
+    canvas_set_font(canvas, FontSecondary);
+    canvas_draw_str(canvas, x, full_digits.top + 7, "CO2");
+    canvas_draw_str(canvas, x, full_digits.top + 17, "ppm");
+}
+
+/* 7x9 water drop for the humidity; XBM: the leftmost pixel is in the lowest bit */
+static const uint8_t water_drop[] = {0x08, 0x08, 0x1c, 0x1c, 0x3e, 0x7f, 0x7d, 0x3a, 0x1c};
+
+static void draw_humidity(Canvas* canvas, uint8_t x, uint8_t space, uint8_t percent) {
+    char text[8];
+    snprintf(text, sizeof(text), "%u", percent);
+    uint8_t width = text_width(text, &lower_digits) + 5;
+    x += (space - 10 - width) / 2;
+    canvas_draw_xbm(canvas, x, 48, 7, 9, water_drop);
+    x = draw_number(canvas, x + 10, width, 5, text, lower_digits);
+    draw_tiny(canvas, x, 63, AlignLeft, "%");
+}
+
+/* Temperature, and below it humidity and CO2 */
+static void draw_climate(Canvas* canvas, const Sensor* sensor, bool fahrenheit) {
+    draw_temp(canvas, sensor->data.temp_c, fahrenheit, &upper_digits);
+    if(sensor->data.kind != NetatmoKindIndoor) {
+        draw_humidity(canvas, 0, 128, sensor->data.humidity);
+        return;
+    }
+    draw_humidity(canvas, 0, 53, sensor->data.humidity);
+    char text[8] = "--";
+    uint16_t ppm = recent_co2(sensor);
+    if(ppm) snprintf(text, sizeof(text), "%u", ppm);
+    uint8_t x = draw_number(canvas, 55, 73, 12, text, lower_digits);
+    draw_tiny(canvas, x, 49, AlignLeft, "CO2");
+    draw_tiny(canvas, x, 63, AlignLeft, "ppm");
+}
+
+static void draw_wind(Canvas* canvas, const NetatmoReading* data) {
+    char text[12];
+    snprintf(text, sizeof(text), "%.1f", (double)data->wind_kmh);
+    draw_number(canvas, 0, 88, 0, text, large_digits);
+    draw_tiny(canvas, 42, 57, AlignCenter, "km/h");
+    /* As on the detail page: the arrow points where the wind blows to, the text says
+     * where it comes from. */
+    draw_wind_rose(canvas, 107, 23, 19, (int32_t)data->wind_dir_deg + 180);
+    draw_small(canvas, 107, 57, AlignCenter, wind_dir_cardinal(data->wind_dir_deg));
+}
+
+/* Number of modules of a base station, their types, and what they measure */
+static void draw_base_modules(Canvas* canvas, const App* app, const NetatmoReading* base) {
+    const ModuleTypes types = linked_types(app, base);
+    const struct {
+        uint8_t count;
+        const char* name;
+    } lines[] = {
+        {types.outdoor, "outdoor"},
+        {types.indoor, "indoor"},
+        {types.wind, "wind"},
+        {types.other, "unknown"},
+    };
+    char text[16];
+    snprintf(text, sizeof(text), "%u", base->link_count);
+    draw_number(canvas, 0, 56, 0, text, large_digits);
+    uint8_t y = 12;
+    for(uint8_t i = 0; i < COUNT_OF(lines); ++i) {
+        if(!lines[i].count) continue;
+        canvas_set_font(canvas, FontPrimary);
+        snprintf(text, sizeof(text), "%u", lines[i].count);
+        canvas_draw_str(canvas, 66, y, text);
+        draw_small(canvas, 76, y, AlignLeft, lines[i].name);
+        y += 11;
+    }
+    if(types.outdoor || types.indoor) {
+        draw_small(canvas, 18, 62, AlignLeft, "Temp");
+        canvas_draw_xbm(canvas, 47, 53, 7, 9, water_drop);
+    }
+    if(types.indoor) draw_small(canvas, 61, 62, AlignLeft, "CO2");
+    if(types.wind) draw_small(canvas, 86, 62, AlignLeft, "Wind");
+}
+
+/* A mains plug, 30 x 44 */
+static void draw_plug(Canvas* canvas, uint8_t x, uint8_t y) {
+    canvas_draw_rbox(canvas, x + 6, y, 5, 14, 1);
+    canvas_draw_rbox(canvas, x + 19, y, 5, 14, 1);
+    canvas_draw_box(canvas, x, y + 12, 30, 5);
+    canvas_draw_rbox(canvas, x + 3, y + 12, 24, 18, 5);
+    canvas_draw_box(canvas, x + 10, y + 28, 10, 6);
+    canvas_draw_box(canvas, x + 13, y + 34, 4, 10);
+}
+
+static void draw_base_state(Canvas* canvas, const NetatmoReading* base) {
+    char text[8];
+    draw_plug(canvas, 16, 2);
+    snprintf(text, sizeof(text), "%u", base->link_count);
+    draw_number(canvas, 66, 62, 0, text, large_digits);
+    draw_small(canvas, 96, 57, AlignCenter, base->link_count == 1 ? "module" : "modules");
+}
+
+/* Battery with four bars, and the link to the base station with three */
+static void draw_module(Canvas* canvas, const NetatmoReading* data) {
+    char text[16];
+    uint8_t level = netatmo_battery_level(data->kind, data->battery_mv);
+    canvas_draw_rframe(canvas, 1, 2, 58, 31, 3);
+    canvas_draw_rframe(canvas, 2, 3, 56, 29, 2);
+    canvas_draw_box(canvas, 59, 11, 4, 13);
+    for(uint8_t i = 0; i < level; ++i)
+        canvas_draw_box(canvas, 5 + i * 13, 6, 11, 23);
+    snprintf(text, sizeof(text), "%u.%02u", data->battery_mv / 1000, data->battery_mv % 1000 / 10);
+    uint8_t x = draw_number(canvas, 1, 62, 4, text, lower_digits);
+    draw_tiny(canvas, x, 63, AlignLeft, "V");
+
+    bool known = (data->fields & NetatmoFieldLink) && data->link_db > NETATMO_NO_SIGNAL;
+    uint8_t link = known ? netatmo_link_level(data->link_db) : 0;
+    for(uint8_t i = 0; i < NETATMO_LINK_FULL; ++i) {
+        uint8_t height = 11 + i * 10;
+        x = 78 + i * 15;
+        if(i < link) {
+            canvas_draw_box(canvas, x, 33 - height, 11, height);
+        } else {
+            canvas_draw_frame(canvas, x, 33 - height, 11, height);
+        }
+    }
+    snprintf(text, sizeof(text), "--");
+    if(known) snprintf(text, sizeof(text), "%d", data->link_db);
+    x = draw_number(canvas, 69, 59, 8, text, lower_digits);
+    draw_tiny(canvas, x, 63, AlignLeft, "dB");
 }
 
 static void saver_draw(Canvas* canvas, void* context) {
     App* app = context;
-    char text[12];
-    bool co2;
     canvas_clear(canvas);
-    if(!saver_text(app, text, sizeof(text), &co2)) return; /* about to be hidden */
     canvas_set_color(canvas, ColorBlack);
-    uint8_t unit_width = co2 ? CO2_WIDTH : TEMP_WIDTH;
-    uint8_t digit_width = DIGIT_WIDTH;
-    while(text_width(text, digit_width) + unit_width > 128)
-        digit_width--;
-    uint8_t x = (128 - text_width(text, digit_width) - unit_width) / 2;
-    for(const char* c = text; *c; ++c) {
-        uint8_t width = char_width(*c, digit_width);
-        draw_char(canvas, x, *c, width);
-        x += width + DIGIT_GAP;
+
+    furi_mutex_acquire(app->mutex, FuriWaitForever);
+    if(app->list_reading == ListReadingCo2) {
+        uint16_t ppm = highest_co2(app);
+        if(ppm) draw_co2(canvas, ppm);
+    } else {
+        /* Without a device, saver_update() is about to hide the screensaver. */
+        const Sensor* sensor = nearest(app);
+        bool base = sensor && sensor->data.kind == NetatmoKindBase;
+        if(!sensor) {
+        } else if(app->list_reading == ListReadingValue) {
+            draw_temp(canvas, sensor->data.temp_c, app->fahrenheit, &full_digits);
+        } else if(app->list_reading == ListReadingModule) {
+            if(base) {
+                draw_base_state(canvas, &sensor->data);
+            } else {
+                draw_module(canvas, &sensor->data);
+            }
+        } else if(base) {
+            draw_base_modules(canvas, app, &sensor->data);
+        } else if(sensor->data.kind == NetatmoKindWind) {
+            draw_wind(canvas, &sensor->data);
+        } else {
+            draw_climate(canvas, sensor, app->fahrenheit);
+        }
     }
-    if(co2) {
-        canvas_set_font(canvas, FontSecondary);
-        canvas_draw_str(canvas, x, DIGIT_TOP + 7, "CO2");
-        canvas_draw_str(canvas, x, DIGIT_TOP + 17, "ppm");
-        return;
-    }
-    canvas_draw_circle(canvas, x + 2, DIGIT_TOP + 2, 2);
-    canvas_set_font(canvas, FontPrimary);
-    canvas_draw_str(canvas, x, DIGIT_TOP + 17, app->fahrenheit ? "F" : "C");
+    furi_mutex_release(app->mutex);
 }
+
+/* --- When to show it ---------------------------------------------------- */
 
 /* Any key only ends the screensaver.  The rest of this key press comes here as well, as
  * the system sends it to where it began, so the screen below does not react. */
@@ -164,15 +384,22 @@ static void input_seen(const void* message, void* context) {
 }
 
 /* Called regularly: shows the screensaver when it is time, and hides it.  It only starts
- * from the list with temperatures or CO2, and only while there is a value to show. */
+ * from the list, and only while there is something to show. */
 void saver_update(App* app) {
     uint32_t last = app->last_input; /* first: it can change meanwhile */
     uint32_t idle = furi_get_tick() - last;
     uint32_t after = furi_ms_to_ticks(saver_seconds[app->saver_index] * 1000);
-    char text[12];
-    bool co2;
-    bool show = app->list_shown && after && idle >= after &&
-                saver_text(app, text, sizeof(text), &co2);
+    bool show = app->list_shown && after && idle >= after;
+    furi_mutex_acquire(app->mutex, FuriWaitForever);
+    if(!show) {
+        app->saver_id = 0; /* the next time it starts with the nearest device */
+        app->saver_usual_id = 0;
+    } else if(app->list_reading == ListReadingCo2) {
+        show = highest_co2(app) != 0;
+    } else {
+        show = nearest(app) != NULL;
+    }
+    furi_mutex_release(app->mutex);
     if(show == app->saver_shown) return;
     app->saver_shown = show;
     view_port_enabled_set(app->saver, show);

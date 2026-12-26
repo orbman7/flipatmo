@@ -72,13 +72,8 @@ and press OK. The list of up to 32 IDs is kept in
 - **CO2 calib.**: see [CO2 calibration](#co2-calibration).
 - **CO2 alert ppm**: CO2 values from this level on (default 1600) are highlighted.
 - **CO2 beep**: beeps for each received value at or above that level.
-- **Screensaver**: without a key press for 2 minutes (or 30 s, or `Off`) on the main
-  screen, the list with temperatures, it shows the temperature from the outdoor module
-  with the strongest signal at the Flipper in large digits. Without an outdoor module in
-  reach, it takes the nearest other one. A temperature older than 15 minutes is never
-  shown: another module takes its place until the usual one is heard again, and without
-  any the list comes back. On the CO2 overview, it shows the highest CO2 level of the last
-  15 minutes from all calibrated modules. Any key returns to the list.
+- **Screensaver**: starts without a key press for 2 minutes (or 30 s, or `Off`) in the
+  list; any key ends it. See [Screensaver](#screensaver).
 - **Blocked**: [blocked devices](#block-a-device); OK unblocks the shown one.
 - **History report**: see [Trends and history](#trends-and-history).
 - **Purge after**: deletes CSV files and CO2 calibrations older than 7, 30, 90 or
@@ -87,6 +82,22 @@ and press OK. The list of up to 32 IDs is kept in
 - **Delete history**: deletes all CSV files and CO2 calibrations at once. The settings and
   blocked devices are kept.
 - **About**: version and the address of this repository.
+
+### Screensaver
+
+It depends on the screen of the list. The nearest device is the one with the strongest
+signal at the Flipper.
+
+- **Temperatures**: the temperature from the nearest outdoor module, or else from the
+  nearest other one.
+- **CO2 overview**: the highest CO2 level of all calibrated modules.
+- **Module status**: battery of the nearest module and its link to the base station. For a
+  base station, a plug and the number of its modules.
+- **Locate module**: all values of the nearest module. For a base station, the number and
+  types of its modules, and what they measure. Rain is not shown, as its format is unknown.
+
+Values older than 15 minutes are never shown: another device takes the place until the
+usual one is heard again, and without any the list comes back.
 
 ### Saved readings
 
