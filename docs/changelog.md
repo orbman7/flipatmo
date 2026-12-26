@@ -1,4 +1,4 @@
-Unreleased:
+v1.2:
 
 - CO2 calibration: two values in a row below 420 ppm from a calibrated module give its new fresh air level at once. Entered values start at 420 ppm.
 - Screensaver: after 1 minute without a key press in the list, shows the temperature, the highest CO2 level, the state of the nearest device or all its values (for a base station its modules with the outdoor and average indoor values), depending on the screen. Config sets 30 s or 2 minutes, or turns it off. A high CO2 level is shown white on black, and one above 800 ppm with the name of the module.
@@ -7,6 +7,7 @@ Unreleased:
 - The history report no longer leaves out a base station with a single record.
 - Devices can be named: hold OK on the detail page. The name replaces the ID on the screens, not in the CSV files.
 - Config: "Hide bases" ignores base stations, which have no readings to show. Off by default.
+- Releases no longer include a file for Momentum.
 
 v1.1:
 

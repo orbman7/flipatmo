@@ -16,15 +16,14 @@ An unofficial app that receives the modules of a **Netatmo Weather Station** on
 The base station sends its own readings (temperature, CO2, noise, pressure) over
 Wi-Fi, so the app cannot receive them.
 
-Tested on a Flipper Zero with Momentum (API 87.1) and Unleashed 098 (API 88.39), with one
-station and three modules. The wind gauge was only tested on a PC with a published frame.
+Tested on a Flipper Zero with Unleashed 098 (API 88.39), with one station and three modules. The wind gauge was only tested on a PC with a published frame.
 
 ## Usage
 
-Download the `.fap` file for your firmware from
+Download the `.fap` file, for the official firmware and Unleashed, from
 [Releases](https://github.com/orbman7/flipper-netatmo-weather/releases) and copy it
-to `apps/Sub-GHz/` on the SD card, or [build it yourself](#build-and-test). On Unleashed,
-use the file for the official firmware. The first full readings can take a few
+to `apps/Sub-GHz/` on the SD card. For other firmware,
+[build it yourself](#build-and-test). The first full readings can take a few
 minutes; until then a module shows `waiting`.
 
 | Control | Action |
@@ -203,8 +202,8 @@ every bit position. When changing `app_radio.c`:
 ## Build and test
 
 Needs [ufbt](https://github.com/flipperdevices/flipperzero-ufbt) with the SDK that
-matches your firmware's API version. It builds with the official SDK 1.5.1 (API 88.2)
-and Momentum (API 87.1).
+matches your firmware's API version. Releases are built with the official SDK 1.5.1
+(API 88.2).
 
 ```bash
 ufbt          # build into dist/
