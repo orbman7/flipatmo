@@ -91,6 +91,7 @@ typedef enum {
     ConfigItemAlert,
     ConfigItemBeep,
     ConfigItemSaver,
+    ConfigItemHideBases,
     ConfigItemBlocked,
     ConfigItemPrune,
     ConfigItemHistory,
@@ -216,6 +217,7 @@ typedef struct {
     volatile bool retune; /* tells the receiver thread that the region changed */
     volatile uint16_t co2_alert; /* ppm, highlighted from this level on */
     bool co2_beep;
+    volatile bool hide_bases; /* the receiver drops the frames of base stations */
     volatile bool fahrenheit; /* on the screen only, the CSV keeps Celsius */
 
     ViewPort* saver; /* the screensaver */

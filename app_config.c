@@ -42,6 +42,18 @@ static void config_saver_changed(VariableItem* item) {
     if(!config_save(app)) notification_message(app->notifications, &sequence_error);
 }
 
+static void config_bases_changed(VariableItem* item) {
+    App* app = variable_item_get_context(item);
+    app->hide_bases = variable_item_get_current_value_index(item) == 1;
+    variable_item_set_current_value_text(item, app->hide_bases ? "On" : "Off");
+    /* Only this thread changes the list. */
+    for(uint8_t i = app->sensor_count; app->hide_bases && i > 0; --i) {
+        const NetatmoReading* data = &app->sensors[i - 1].data;
+        if(data->kind == NetatmoKindBase) remove_device(app, data->id);
+    }
+    if(!config_save(app)) notification_message(app->notifications, &sequence_error);
+}
+
 static void config_region_changed(VariableItem* item) {
     App* app = variable_item_get_context(item);
     app->region_us = variable_item_get_current_value_index(item) == 1;
@@ -289,6 +301,9 @@ VariableItemList* config_list_alloc(App* app) {
     item = variable_item_list_add(list, "Screensaver", SAVER_COUNT, config_saver_changed, app);
     variable_item_set_current_value_index(item, app->saver_index);
     config_show_saver(item, app->saver_index);
+    item = variable_item_list_add(list, "Hide bases", 2, config_bases_changed, app);
+    variable_item_set_current_value_index(item, app->hide_bases ? 1 : 0);
+    variable_item_set_current_value_text(item, app->hide_bases ? "On" : "Off");
     app->config_blocked = variable_item_list_add(list, "Blocked", 1, config_blocked_changed, app);
     app->config_prune =
         variable_item_list_add(list, "Purge after", PRUNE_COUNT, prune_changed, app);

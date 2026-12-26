@@ -178,6 +178,9 @@ static void on_frame(const NetatmoReading* reading, void* context) {
     if(reading->fields & NetatmoFieldBattery) {
         app->got_full_frame = true;
     }
+    /* Not earlier: the frame has already told the bit rate and the station's sync word,
+     * which helps to receive its modules. */
+    if(app->hide_bases && reading->kind == NetatmoKindBase) return;
 
     RxFrame frame = {.reading = *reading, .rssi = -200};
     /* The burst may just have ended, so use the strongest recent sample. */

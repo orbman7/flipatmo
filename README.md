@@ -74,6 +74,7 @@ and press OK. The list of up to 32 IDs is kept in
 - **CO2 beep**: beeps for each received value at or above that level.
 - **Screensaver**: starts without a key press for 1 minute (or 30 s, 2 minutes, or `Off`) in the
   list; any key ends it. See [Screensaver](#screensaver).
+- **Hide bases**: ignores base stations, so they are neither shown nor saved. Off by default.
 - **Blocked**: [blocked devices](#block-a-device); OK unblocks the shown one.
 - **History report**: see [Trends and history](#trends-and-history).
 - **Purge after**: deletes CSV files and CO2 calibrations older than 7, 30, 90 or

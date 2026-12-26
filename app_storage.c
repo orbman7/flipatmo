@@ -17,6 +17,7 @@
 #define CONFIG_ALERT   "CO2 alert ppm"
 #define CONFIG_BEEP    "CO2 beep"
 #define CONFIG_SAVER   "Screensaver seconds"
+#define CONFIG_BASES   "Hide bases"
 
 /* Settings and calibrations: a power loss while saving must not destroy them.  The
  * text is first written to a second file with an end mark, then to the real one, and
@@ -121,6 +122,9 @@ void config_load(App* app) {
                 if(saver_seconds[i] == seconds) app->saver_index = i;
             }
         }
+        flipper_format_rewind(file);
+        bool hide = false;
+        if(flipper_format_read_bool(file, CONFIG_BASES, &hide, 1)) app->hide_bases = hide;
     }
     furi_string_free(text);
     flipper_format_free(file);
@@ -134,14 +138,15 @@ bool config_save(const App* app) {
         sizeof(text),
         "Filetype: " CONFIG_TYPE "\nVersion: %u\n" CONFIG_TEMP ": %s\n" CONFIG_REGION
         ": %s\n" CONFIG_PRUNE ": %u\n" CONFIG_ALERT ": %u\n" CONFIG_BEEP ": %s\n" CONFIG_SAVER
-        ": %u\n",
+        ": %u\n" CONFIG_BASES ": %s\n",
         CONFIG_VERSION,
         app->fahrenheit ? "F" : "C",
         app->region_us ? "US" : "EU",
         prune_days[app->prune],
         app->co2_alert,
         app->co2_beep ? "true" : "false",
-        saver_seconds[app->saver_index]);
+        saver_seconds[app->saver_index],
+        app->hide_bases ? "true" : "false");
     return small_file_save(CONFIG_PATH, text, size);
 }
 
