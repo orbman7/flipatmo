@@ -97,7 +97,8 @@ signal at the Flipper in the last minute.
 
 - **Temperatures**: the temperature from the nearest outdoor module, or else from the
   nearest other one.
-- **CO2 overview**: the highest CO2 level of all calibrated modules.
+- **CO2 overview**: the highest CO2 level of all calibrated modules, above 800 ppm with the
+  name or ID of the module.
 - **Locate module**: all values of the nearest module. For a base station, the number and
   types of its modules, and what they measure. Rain is not shown, as its format is unknown.
   The screensaver does not start while two devices are about equally near.

@@ -5,6 +5,9 @@
 /* An older value is never shown. */
 #define SAVER_MAX_AGE_MS (15 * 60 * 1000)
 
+/* A CO2 level above this comes with the name of its module. */
+#define SAVER_NAME_PPM 800
+
 /* A high CO2 level takes turns with the other screens. */
 #define SAVER_ALERT_MS 4000
 
@@ -52,12 +55,13 @@ static uint16_t recent_co2(const Sensor* sensor) {
     return is_recent(sensor->last_co2) ? sensor->co2_ppm : 0;
 }
 
-/* The highest one of all modules.  The caller holds the mutex. */
-static uint16_t highest_co2(const App* app) {
-    uint16_t highest = 0;
+/* The module with the highest level, NULL if no level is known.  The caller holds the
+ * mutex. */
+static const Sensor* highest_co2(const App* app) {
+    const Sensor* highest = NULL;
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        uint16_t ppm = recent_co2(&app->sensors[i]);
-        if(ppm > highest) highest = ppm;
+        const Sensor* sensor = &app->sensors[i];
+        if(recent_co2(sensor) > (highest ? highest->co2_ppm : 0)) highest = sensor;
     }
     return highest;
 }
@@ -105,6 +109,8 @@ typedef struct {
 } Digits;
 
 static const Digits full_digits = {.top = 7, .height = 50, .width = 25, .line = 7, .gap = 4};
+/* Below a name */
+static const Digits named_digits = {.top = 15, .height = 48, .width = 25, .line = 7, .gap = 4};
 static const Digits large_digits = {.top = 2, .height = 42, .width = 21, .line = 6, .gap = 4};
 static const Digits count_digits = {.top = 7, .height = 29, .width = 15, .line = 5, .gap = 4};
 /* Two rows */
@@ -194,17 +200,24 @@ static void draw_temp(Canvas* canvas, float celsius, bool fahrenheit, const Digi
 }
 
 /* White on black for a high level */
-static void draw_co2(Canvas* canvas, uint16_t ppm, bool high) {
-    char text[12];
-    if(high) {
+static void draw_co2(Canvas* canvas, const App* app, const Sensor* sensor) {
+    char text[NETATMO_NAME_SIZE];
+    const Digits* digits = &full_digits;
+    if(co2_is_high(app, sensor)) {
         canvas_draw_box(canvas, 0, 0, 128, 64);
         canvas_set_color(canvas, ColorWhite);
     }
-    snprintf(text, sizeof(text), "%u", ppm);
-    uint8_t x = draw_number(canvas, 0, 128, 20, text, full_digits);
+    if(sensor->co2_ppm > SAVER_NAME_PPM) {
+        digits = &named_digits;
+        format_device(app, sensor->data.id, text, sizeof(text));
+        canvas_set_font(canvas, FontPrimary);
+        canvas_draw_str_aligned(canvas, 64, 10, AlignCenter, AlignBottom, text);
+    }
+    snprintf(text, sizeof(text), "%u", sensor->co2_ppm);
+    uint8_t x = draw_number(canvas, 2, 126, 20, text, *digits);
     canvas_set_font(canvas, FontSecondary);
-    canvas_draw_str(canvas, x, full_digits.top + 7, "CO2");
-    canvas_draw_str(canvas, x, full_digits.top + 17, "ppm");
+    canvas_draw_str(canvas, x, digits->top + 7, "CO2");
+    canvas_draw_str(canvas, x, digits->top + 17, "ppm");
 }
 
 /* 7x9 water drop for the humidity; XBM: the leftmost pixel is in the lowest bit */
@@ -357,10 +370,10 @@ static void saver_draw(Canvas* canvas, void* context) {
     canvas_set_color(canvas, ColorBlack);
 
     furi_mutex_acquire(app->mutex, FuriWaitForever);
-    uint16_t ppm = highest_co2(app);
-    bool high = ppm && ppm >= app->co2_alert;
+    const Sensor* highest = highest_co2(app);
+    bool high = highest && co2_is_high(app, highest);
     if(app->list_reading == ListReadingCo2 || (high && furi_get_tick() / SAVER_ALERT_MS % 2)) {
-        if(ppm) draw_co2(canvas, ppm, high);
+        if(highest) draw_co2(canvas, app, highest);
     } else {
         /* Without a device, saver_update() is about to hide the screensaver. */
         const Sensor* sensor = nearest(app);
@@ -414,7 +427,7 @@ void saver_update(App* app) {
         app->saver_id = 0; /* the next time it starts with the nearest device */
         app->saver_usual_id = 0;
     } else if(app->list_reading == ListReadingCo2) {
-        show = highest_co2(app) != 0;
+        show = highest_co2(app) != NULL;
     } else {
         const Sensor* sensor = nearest(app);
         show = sensor != NULL;
