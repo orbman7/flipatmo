@@ -5,6 +5,7 @@ Unreleased:
 - The list screens have titles: "CO2 overview", "Locate module" (was "Find a module") and "Module status", in this order.
 - Locate module: the arrow only counts signals of the last minute.
 - The history report no longer leaves out a base station with a single record.
+- Devices can be named: hold OK on the detail page. The name replaces the ID on the screens, not in the CSV files.
 - Config: "Hide bases" ignores base stations, which have no readings to show. Off by default.
 
 v1.1:

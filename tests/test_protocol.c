@@ -514,6 +514,27 @@ int main(void) {
             assert(list[i] == &station[first ? i : (i + 4) % 7]);
     }
 
+    /* Names: bad lines are skipped, the first name of a device counts. */
+    {
+        NetatmoName names[3];
+        assert(
+            netatmo_names_parse(
+                "015A9102  Garden \r\n015A9102 Other\n015A910 short\n015A9103\n00000000 zero\n"
+                "015A9104x bad\n015a9105 Living room 12\n015A9106 L\xc5\xbe\tb",
+                names,
+                3) == 3);
+        assert(names[0].id == 0x015A9102 && !strcmp(names[0].name, "Garden"));
+        assert(names[1].id == 0x015A9105 && !strcmp(names[1].name, "Living room"));
+        assert(names[2].id == 0x015A9106 && !strcmp(names[2].name, "Lb"));
+        assert(netatmo_names_parse("", names, 3) == 0 && !names[0].id);
+        assert(netatmo_names_parse("015A9102 a\n015A9103 b\n", names, 1) == 1);
+        char name[NETATMO_NAME_SIZE];
+        netatmo_name_copy("   ", name);
+        assert(!name[0]);
+        netatmo_name_copy("123456789012345", name);
+        assert(!strcmp(name, "123456789012"));
+    }
+
     /* Blocked devices */
     {
         volatile uint32_t blocked[4];

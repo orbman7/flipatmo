@@ -532,27 +532,60 @@ bool netatmo_is_blocked(const volatile uint32_t* blocked, uint8_t max, uint32_t 
     return false;
 }
 
+/* ID of eight hex digits with a space or the end of the line behind it, otherwise 0 */
+static uint32_t parse_id(const char* text) {
+    uint32_t id = 0;
+    for(uint8_t i = 0; i < 8; ++i) {
+        char c = text[i];
+        if(c >= '0' && c <= '9') {
+            id = id << 4 | (uint32_t)(c - '0');
+        } else if(c >= 'A' && c <= 'F') {
+            id = id << 4 | (uint32_t)(c - 'A' + 10);
+        } else if(c >= 'a' && c <= 'f') {
+            id = id << 4 | (uint32_t)(c - 'a' + 10);
+        } else {
+            return 0;
+        }
+    }
+    return !text[8] || strchr(" \t\r\n", text[8]) ? id : 0;
+}
+
 uint8_t netatmo_blocklist_parse(const char* text, volatile uint32_t* blocked, uint8_t max) {
     uint8_t count = 0;
     for(uint8_t i = 0; i < max; ++i)
         blocked[i] = 0;
     while(*text && count < max) {
-        uint32_t id = 0;
-        uint8_t digits = 0;
-        for(; digits < 8; ++digits) {
-            char c = text[digits];
-            if(c >= '0' && c <= '9') {
-                id = id << 4 | (uint32_t)(c - '0');
-            } else if(c >= 'A' && c <= 'F') {
-                id = id << 4 | (uint32_t)(c - 'A' + 10);
-            } else if(c >= 'a' && c <= 'f') {
-                id = id << 4 | (uint32_t)(c - 'a' + 10);
-            } else {
-                break;
-            }
+        uint32_t id = parse_id(text);
+        if(id && !netatmo_is_blocked(blocked, max, id)) blocked[count++] = id;
+        text += strcspn(text, "\n");
+        if(*text) text++;
+    }
+    return count;
+}
+
+void netatmo_name_copy(const char* text, char* out) {
+    uint8_t length = 0;
+    for(; *text && *text != '\n' && length < NETATMO_NAME_SIZE - 1; ++text) {
+        if(*text < ' ' || *text > '~' || (*text == ' ' && !length)) continue;
+        out[length++] = *text;
+    }
+    while(length && out[length - 1] == ' ')
+        length--;
+    out[length] = '\0';
+}
+
+uint8_t netatmo_names_parse(const char* text, NetatmoName* names, uint8_t max) {
+    uint8_t count = 0;
+    memset(names, 0, max * sizeof(NetatmoName));
+    while(*text && count < max) {
+        uint32_t id = parse_id(text);
+        for(uint8_t i = 0; i < count; ++i) {
+            if(names[i].id == id) id = 0; /* the first one counts */
         }
-        bool whole = digits == 8 && (!text[8] || strchr(" \t\r\n", text[8]));
-        if(whole && id && !netatmo_is_blocked(blocked, max, id)) blocked[count++] = id;
+        if(id && text[8]) {
+            netatmo_name_copy(text + 8, names[count].name);
+            if(names[count].name[0]) names[count++].id = id;
+        }
         text += strcspn(text, "\n");
         if(*text) text++;
     }

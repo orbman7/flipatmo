@@ -138,6 +138,19 @@ static void format_metric(
         (unsigned long)(value % 10));
 }
 
+/* The device on the left, and the text on the right.  Leaves FontSecondary.  The caller
+ * holds the mutex. */
+static void draw_header(Canvas* canvas, const App* app, uint32_t id, const char* text) {
+    char device[NETATMO_NAME_SIZE];
+    format_device(app, id, device, sizeof(device));
+    canvas_set_font(canvas, FontSecondary);
+    uint8_t width = 120 - canvas_string_width(canvas, text);
+    canvas_set_font(canvas, FontPrimary);
+    draw_fitted(canvas, 2, 10, width, device);
+    canvas_set_font(canvas, FontSecondary);
+    canvas_draw_str_aligned(canvas, 126, 10, AlignRight, AlignBottom, text);
+}
+
 void report_open(App* app) {
     history_stop(app);
     NetatmoReport* report = malloc(sizeof(NetatmoReport));
@@ -356,9 +369,6 @@ void draw_report(Canvas* canvas, void* context) {
     } else {
         const NetatmoReportModule* module = &report->modules[app->report_module - 1];
         uint8_t page = app->report_page;
-        snprintf(line, sizeof(line), "%08lX", (unsigned long)module->id);
-        canvas_draw_str(canvas, 2, 10, line);
-        canvas_set_font(canvas, FontSecondary);
         snprintf(
             line,
             sizeof(line),
@@ -367,7 +377,7 @@ void draw_report(Canvas* canvas, void* context) {
             app->report_module,
             report->count,
             report->full ? "+" : "");
-        canvas_draw_str_aligned(canvas, 126, 10, AlignRight, AlignBottom, line);
+        draw_header(canvas, app, module->id, line);
         canvas_draw_line(canvas, 0, 13, 127, 13);
         if(page != ReportPageSummary) draw_report_dots(canvas, module, page);
         if(page == ReportPageSummary) {
@@ -570,11 +580,8 @@ void draw_trend(Canvas* canvas, void* context) {
         const NetatmoReading* data = &app->sensors[app->selected].data;
         uint8_t hours = trend_hours[app->trend_hours_index];
         char line[24];
-        snprintf(line, sizeof(line), "%08lX", (unsigned long)data->id);
-        canvas_draw_str(canvas, 2, 10, line);
-        canvas_set_font(canvas, FontSecondary);
         snprintf(line, sizeof(line), "%s  %uh", netatmo_kind_name(data->kind), hours);
-        canvas_draw_str_aligned(canvas, 126, 10, AlignRight, AlignBottom, line);
+        draw_header(canvas, app, data->id, line);
         canvas_draw_line(canvas, 0, 13, 127, 13);
 
         uint8_t count = 0;

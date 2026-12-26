@@ -26,6 +26,16 @@ static void format_age(uint32_t ticks, char* out, size_t size) {
     }
 }
 
+/* As much of the text as fits into the width */
+void draw_fitted(Canvas* canvas, uint8_t x, uint8_t y, uint8_t width, const char* text) {
+    char part[32];
+    snprintf(part, sizeof(part), "%s", text);
+    size_t length = strlen(part);
+    while(length && canvas_string_width(canvas, part) > width)
+        part[--length] = '\0';
+    canvas_draw_str(canvas, x, y, part);
+}
+
 static char kind_char(NetatmoKind kind) {
     switch(kind) {
     case NetatmoKindOutdoor:
@@ -211,6 +221,7 @@ static void draw_nearest(Canvas* canvas, uint8_t text_y) {
 static void draw_sensor_row(
     Canvas* canvas,
     const Sensor* sensor,
+    const char* name, /* NULL without one */
     uint8_t y,
     bool selected,
     uint8_t reading_mode,
@@ -235,7 +246,13 @@ static void draw_sensor_row(
     /* The selected highlight is one pixel taller below the baseline, so
      * lower its text by one pixel to keep it visually centred. */
     uint8_t text_y = y + (selected ? 1 : 0);
-    canvas_draw_str(canvas, 2, text_y, id);
+    if(name) {
+        canvas_set_font(canvas, FontSecondary); /* narrower */
+        draw_fitted(canvas, 2, text_y, 53, name);
+        canvas_set_font(canvas, FontKeyboard);
+    } else {
+        canvas_draw_str(canvas, 2, text_y, id);
+    }
 
     uint32_t age = sensor_age(sensor);
     if(reading_mode == ListReadingCo2 && (sensor->data.fields & NetatmoFieldCo2)) {
@@ -299,10 +316,10 @@ static void draw_sensor_row(
     }
 }
 
-/* Up to three lines at the bottom to choose from */
+/* Up to five lines at the bottom to choose from */
 void draw_options(Canvas* canvas, const char* const* options, uint8_t count, uint8_t selected) {
     for(uint8_t i = 0; i < count; ++i) {
-        uint8_t y = 42 + i * 10;
+        uint8_t y = (count > 3 ? 72 - count * 10 : 42) + i * 10;
         if(i == selected) {
             canvas_draw_rbox(canvas, 0, y - 8, 128, 10, 2);
             canvas_set_color(canvas, ColorWhite);
@@ -413,6 +430,7 @@ void draw_main(Canvas* canvas, void* context) {
             draw_sensor_row(
                 canvas,
                 &app->sensors[index],
+                device_name(app, app->sensors[index].data.id),
                 20 + row * 10,
                 index == selected,
                 list_reading,
@@ -553,6 +571,8 @@ void draw_detail(Canvas* canvas, void* context) {
         sensor = app->sensors[app->selected];
         valid = sensor.used;
     }
+    char device[NETATMO_NAME_SIZE];
+    format_device(app, sensor.data.id, device, sizeof(device));
     furi_mutex_release(app->mutex);
 
     canvas_clear(canvas);
@@ -569,15 +589,15 @@ void draw_detail(Canvas* canvas, void* context) {
     char age[12];
     char value[24];
 
-    snprintf(line, sizeof(line), "%08lX", (unsigned long)data->id);
-    canvas_draw_str(canvas, 2, 10, line);
-
     format_age(sensor_age(&sensor), line, sizeof(line));
     canvas_set_font(canvas, FontSecondary);
     uint16_t age_width = canvas_string_width(canvas, "88s");
     canvas_draw_str_aligned(
         canvas, 126 - age_width - 4, 10, AlignRight, AlignBottom, netatmo_kind_name(data->kind));
     canvas_draw_str_aligned(canvas, 126, 10, AlignRight, AlignBottom, line);
+    uint8_t right = age_width + 4 + canvas_string_width(canvas, netatmo_kind_name(data->kind));
+    canvas_set_font(canvas, FontPrimary);
+    draw_fitted(canvas, 2, 10, 120 - right, device);
     canvas_draw_line(canvas, 0, 13, 127, 13);
 
     canvas_set_font(canvas, FontKeyboard);

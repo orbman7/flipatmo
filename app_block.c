@@ -1,4 +1,4 @@
-/* Removing a device from the list, blocking and unblocking it. */
+/* Naming a device, removing it from the list, blocking and unblocking it. */
 #include "app.h"
 
 #include <notification/notification_messages.h>
@@ -15,6 +15,75 @@ static bool blocklist_replace(App* app, uint32_t from, uint32_t to) {
         return blocklist_save(app);
     }
     return false; /* full */
+}
+
+/* --- Names --- */
+
+/* NULL without one.  Other threads than that of the app must hold app->mutex. */
+const char* device_name(const App* app, uint32_t id) {
+    for(uint8_t i = 0; i < NAME_MAX_COUNT; ++i) {
+        if(id && app->names[i].id == id) return app->names[i].name;
+    }
+    return NULL;
+}
+
+/* Name of a device, or its ID.  The same rule for the mutex. */
+void format_device(const App* app, uint32_t id, char* out, size_t size) {
+    const char* name = device_name(app, id);
+    if(name) {
+        snprintf(out, size, "%s", name);
+    } else {
+        snprintf(out, size, "%08lX", (unsigned long)id);
+    }
+}
+
+/* For Config: the start of the name or the last six digits, as no more fits between the
+ * arrows. */
+void format_device_short(const App* app, uint32_t id, char* out, size_t size) {
+    const char* name = device_name(app, id);
+    if(name) {
+        snprintf(out, size, "%.7s", name);
+    } else {
+        snprintf(out, size, "%06lX", (unsigned long)(id & 0xFFFFFF));
+    }
+}
+
+/* An empty name deletes it.  False if there are too many names or saving failed. */
+static bool name_store(App* app, uint32_t id, const char* name) {
+    NetatmoName* entry = NULL;
+    for(uint8_t i = 0; i < NAME_MAX_COUNT; ++i) {
+        if(app->names[i].id == id) {
+            entry = &app->names[i];
+            break;
+        }
+        if(!entry && !app->names[i].id) entry = &app->names[i]; /* free */
+    }
+    if(!entry) return false;
+    furi_mutex_acquire(app->mutex, FuriWaitForever);
+    netatmo_name_copy(name, entry->name);
+    entry->id = entry->name[0] ? id : 0;
+    furi_mutex_release(app->mutex);
+    return names_save(app);
+}
+
+static void name_entered(void* context) {
+    App* app = context;
+    bool ok = name_store(app, app->device_id, app->name_text);
+    notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
+    refresh_view(app->view_detail);
+    view_dispatcher_switch_to_view(app->dispatcher, ViewIdDetail);
+}
+
+static void name_open(App* app) {
+    const char* name = device_name(app, app->device_id);
+    snprintf(app->name_text, sizeof(app->name_text), "%s", name ? name : "");
+    snprintf(
+        app->ask_header, sizeof(app->ask_header), "Name of %08lX", (unsigned long)app->device_id);
+    text_input_reset(app->name_input);
+    text_input_set_header_text(app->name_input, app->ask_header);
+    text_input_set_result_callback(
+        app->name_input, name_entered, app, app->name_text, sizeof(app->name_text), false);
+    view_dispatcher_switch_to_view(app->dispatcher, ViewIdName);
 }
 
 /* --- Questions --- */
@@ -68,7 +137,7 @@ void ask_result(DialogExResult result, void* context) {
 
 void ask_open(App* app, Ask ask) {
     static const struct {
-        const char* header; /* followed by the ID and a question mark */
+        const char* header; /* followed by the device and a question mark */
         const char* text;
         const char* yes;
         ViewNavigationCallback back;
@@ -87,12 +156,9 @@ void ask_open(App* app, Ask ask) {
     };
     app->ask = ask;
     if(asks[ask].header) {
-        snprintf(
-            app->ask_header,
-            sizeof(app->ask_header),
-            "%s %08lX?",
-            asks[ask].header,
-            (unsigned long)app->device_id);
+        char device[NETATMO_NAME_SIZE];
+        format_device(app, app->device_id, device, sizeof(device));
+        snprintf(app->ask_header, sizeof(app->ask_header), "%s %s?", asks[ask].header, device);
     } else {
         snprintf(app->ask_header, sizeof(app->ask_header), "Clear the list?");
     }
@@ -105,18 +171,22 @@ void ask_open(App* app, Ask ask) {
     view_dispatcher_switch_to_view(app->dispatcher, ViewIdClear);
 }
 
-/* --- Remove or block the device of the detail page --- */
+/* --- Name, remove or block the device of the detail page --- */
 
-enum {
+TextInput* name_input_alloc(void) {
+    TextInput* input = text_input_alloc();
+    view_set_previous_callback(text_input_get_view(input), back_to_device);
+    return input;
+}
+
+typedef enum {
     DeviceKeep, /* first: holding OK a little too long is easy */
+    DeviceSetName,
+    DeviceDeleteName, /* only with a name */
     DeviceRemove,
     DeviceBlock,
     DeviceOptionCount,
-};
-static const char* const device_options[] = {
-    "Keep it",
-    "Remove until its next signal",
-    "Block permanently"};
+} DeviceOption;
 
 void device_open(App* app) {
     furi_mutex_acquire(app->mutex, FuriWaitForever);
@@ -129,16 +199,34 @@ void device_open(App* app) {
 
 void draw_device(Canvas* canvas, void* context) {
     App* app = app_from_model(context);
+    char device[NETATMO_NAME_SIZE];
+    char id[10] = "";
+    furi_mutex_acquire(app->mutex, FuriWaitForever);
+    bool named = device_name(app, app->device_id) != NULL;
+    format_device(app, app->device_id, device, sizeof(device));
+    furi_mutex_release(app->mutex);
+    if(named) snprintf(id, sizeof(id), "%08lX", (unsigned long)app->device_id);
+
     canvas_clear(canvas);
     canvas_set_color(canvas, ColorBlack);
+    canvas_set_font(canvas, FontSecondary);
+    canvas_draw_str_aligned(canvas, 126, 10, AlignRight, AlignBottom, id);
+    uint8_t width = 120 - canvas_string_width(canvas, id);
     canvas_set_font(canvas, FontPrimary);
-    char line[24];
-    snprintf(line, sizeof(line), "Remove %08lX?", (unsigned long)app->device_id);
-    canvas_draw_str(canvas, 2, 10, line);
+    draw_fitted(canvas, 2, 10, width, device);
     canvas_draw_line(canvas, 0, 12, 127, 12);
     canvas_set_font(canvas, FontSecondary);
-    canvas_draw_str(canvas, 2, 26, "Its saved data stays.");
-    draw_options(canvas, device_options, DeviceOptionCount, app->device_option);
+
+    const char* options[DeviceOptionCount];
+    uint8_t count = 0;
+    options[count++] = "Keep it";
+    options[count++] = named ? "Change name" : "Set name";
+    if(named) options[count++] = "Delete name";
+    options[count++] = "Remove until its next signal";
+    options[count++] = "Block permanently";
+    uint8_t selected = app->device_option;
+    if(!named && selected > DeviceDeleteName) selected--;
+    draw_options(canvas, options, count, selected);
 }
 
 bool device_input_callback(InputEvent* event, void* context) {
@@ -146,19 +234,34 @@ bool device_input_callback(InputEvent* event, void* context) {
     bool back = event->key == InputKeyBack;
     if(event->type != InputTypeShort && !(back && event->type == InputTypeLong)) return false;
 
+    bool named = device_name(app, app->device_id) != NULL;
     uint8_t option = app->device_option;
-    if(event->key == InputKeyUp) option = (option + DeviceOptionCount - 1) % DeviceOptionCount;
-    if(event->key == InputKeyDown) option = (option + 1) % DeviceOptionCount;
+    int8_t step = event->key == InputKeyUp ? DeviceOptionCount - 1 : event->key == InputKeyDown;
+    if(step) {
+        do {
+            option = (option + step) % DeviceOptionCount;
+        } while(option == DeviceDeleteName && !named);
+    }
     app->device_option = option;
     refresh_view(app->view_device);
     if(back || (event->key == InputKeyOk && option == DeviceKeep)) {
         refresh_view(app->view_detail);
         view_dispatcher_switch_to_view(app->dispatcher, ViewIdDetail);
-    } else if(event->key == InputKeyOk && option == DeviceRemove) {
+        return true;
+    }
+    if(event->key != InputKeyOk) return true;
+    if(option == DeviceSetName) {
+        name_open(app);
+    } else if(option == DeviceDeleteName) {
+        bool ok = name_store(app, app->device_id, "");
+        notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
+        app->device_option = DeviceSetName; /* there is nothing to delete now */
+        refresh_view(app->view_device);
+    } else if(option == DeviceRemove) {
         remove_device(app, app->device_id);
         refresh_view(app->view_main);
         view_dispatcher_switch_to_view(app->dispatcher, ViewIdMain);
-    } else if(event->key == InputKeyOk) {
+    } else {
         ask_open(app, AskBlock);
     }
     return true;
@@ -184,8 +287,7 @@ void config_show_blocked(App* app, bool reset) {
     uint32_t id =
         config_blocked_id(app, variable_item_get_current_value_index(app->config_blocked));
     char text[8] = "none";
-    /* The last six digits, as for the CO2 calibration */
-    if(id) snprintf(text, sizeof(text), "%06lX", (unsigned long)(id & 0xFFFFFF));
+    if(id) format_device_short(app, id, text, sizeof(text));
     variable_item_set_current_value_text(app->config_blocked, text);
 }
 

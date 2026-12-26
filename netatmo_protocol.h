@@ -235,6 +235,20 @@ bool netatmo_is_blocked(const volatile uint32_t* blocked, uint8_t max, uint32_t 
  * ignored, as are other lines.  Unused entries become 0.  Returns the number of IDs. */
 uint8_t netatmo_blocklist_parse(const char* text, volatile uint32_t* blocked, uint8_t max);
 
+/* Name that the user gave a device */
+#define NETATMO_NAME_SIZE 13 /* with the final zero */
+typedef struct {
+    uint32_t id; /* 0 = unused */
+    char name[NETATMO_NAME_SIZE];
+} NetatmoName;
+
+/* Parse names, one device per line: ID of eight hex digits, a space and the name.  Only
+ * printable ASCII is kept, as the fonts have nothing else, and a longer name is cut.
+ * Unused entries become 0.  Returns the number of names. */
+uint8_t netatmo_names_parse(const char* text, NetatmoName* names, uint8_t max);
+/* Same rules for a typed name.  Also removes spaces around it, so it can become empty. */
+void netatmo_name_copy(const char* text, char* out);
+
 typedef void (*NetatmoFrameCallback)(const NetatmoReading* reading, void* context);
 
 void netatmo_stream_reset(NetatmoStream* stream);

@@ -209,9 +209,8 @@ void prune_result(DialogExResult result, void* context) {
 static void config_show_module(App* app) {
     char text[8] = "none";
     if(app->indoor_count) {
-        /* The last six digits: all eight do not fit between the arrows. */
         uint8_t index = variable_item_get_current_value_index(app->config_module);
-        snprintf(text, sizeof(text), "%06lX", (unsigned long)(app->indoor_ids[index] & 0xFFFFFF));
+        format_device_short(app, app->indoor_ids[index], text, sizeof(text));
     }
     variable_item_set_current_value_text(app->config_module, text);
 }

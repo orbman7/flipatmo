@@ -22,7 +22,7 @@
 /* Settings and calibrations: a power loss while saving must not destroy them.  The
  * text is first written to a second file with an end mark, then to the real one, and
  * the second file is removed.  (Renaming is no help: some firmwares copy.) */
-#define SMALL_FILE_MAX 512 /* 8 calibrations need 400, 32 blocked devices 288 */
+#define SMALL_FILE_MAX 1024 /* 32 names need 704 */
 #define SMALL_FILE_END "#end\n"
 
 static bool small_file_write(Storage* storage, const char* path, const char* text, size_t size) {
@@ -132,7 +132,7 @@ void config_load(App* app) {
 }
 
 bool config_save(const App* app) {
-    char text[SMALL_FILE_MAX];
+    char text[256];
     int size = snprintf(
         text,
         sizeof(text),
@@ -236,6 +236,30 @@ bool blocklist_save(const App* app) {
 void blocklist_load(App* app) {
     char* text = small_file_load(BLOCK_PATH);
     netatmo_blocklist_parse(text, app->blocked, BLOCK_MAX);
+    free(text);
+}
+
+bool names_save(const App* app) {
+    char* text = malloc(SMALL_FILE_MAX);
+    size_t size = 0;
+    for(uint8_t i = 0; i < NAME_MAX_COUNT; ++i) {
+        const NetatmoName* entry = &app->names[i];
+        if(!entry->id) continue;
+        size += snprintf(
+            text + size,
+            SMALL_FILE_MAX - size,
+            "%08lX %s\n",
+            (unsigned long)entry->id,
+            entry->name);
+    }
+    bool ok = small_file_save(NAME_PATH, text, size);
+    free(text);
+    return ok;
+}
+
+void names_load(App* app) {
+    char* text = small_file_load(NAME_PATH);
+    netatmo_names_parse(text, app->names, NAME_MAX_COUNT);
     free(text);
 }
 

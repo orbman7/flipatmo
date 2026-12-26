@@ -181,6 +181,7 @@ static App* app_alloc(void) {
     app->quit_dialog = quit_dialog_alloc(app);
     app->ask_dialog = dialog_alloc(app, ask_result);
     app->view_device = create_view(app, draw_device, device_input_callback);
+    app->name_input = name_input_alloc();
     app->about = about_alloc();
 
     app->dispatcher = view_dispatcher_alloc();
@@ -203,6 +204,7 @@ static App* app_alloc(void) {
     view_dispatcher_add_view(app->dispatcher, ViewIdQuit, dialog_ex_get_view(app->quit_dialog));
     view_dispatcher_add_view(app->dispatcher, ViewIdClear, dialog_ex_get_view(app->ask_dialog));
     view_dispatcher_add_view(app->dispatcher, ViewIdDevice, app->view_device);
+    view_dispatcher_add_view(app->dispatcher, ViewIdName, text_input_get_view(app->name_input));
     view_dispatcher_add_view(app->dispatcher, ViewIdAbout, widget_get_view(app->about));
     view_dispatcher_attach_to_gui(app->dispatcher, app->gui, ViewDispatcherTypeFullscreen);
     saver_start(app);
@@ -212,6 +214,7 @@ static App* app_alloc(void) {
      * so switching first paints "radio error" for about half a second. */
     co2_cal_load(app);
     blocklist_load(app);
+    names_load(app);
     app->stream.blocked = app->blocked;
     app->stream.blocked_max = BLOCK_MAX;
     app->prune_pending = true;
@@ -247,6 +250,7 @@ static void app_free(App* app) {
     view_dispatcher_remove_view(app->dispatcher, ViewIdQuit);
     view_dispatcher_remove_view(app->dispatcher, ViewIdClear);
     view_dispatcher_remove_view(app->dispatcher, ViewIdDevice);
+    view_dispatcher_remove_view(app->dispatcher, ViewIdName);
     view_dispatcher_remove_view(app->dispatcher, ViewIdAbout);
     view_dispatcher_remove_view(app->dispatcher, ViewIdReport);
     view_dispatcher_remove_view(app->dispatcher, ViewIdTrend);
@@ -262,6 +266,7 @@ static void app_free(App* app) {
     dialog_ex_free(app->quit_dialog);
     dialog_ex_free(app->ask_dialog);
     view_free(app->view_device);
+    text_input_free(app->name_input);
     widget_free(app->about);
     view_dispatcher_free(app->dispatcher);
 

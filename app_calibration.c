@@ -61,11 +61,9 @@ const NetatmoCo2Cal* calibration_find(const App* app, uint32_t id) {
 /* Shows calibrate_text about the module co2_new.id; without a label there is no button. */
 static void calibrate_fill_dialog(App* app, const char* left, const char* right) {
     DialogEx* dialog = app->calibrate_dialog;
-    snprintf(
-        app->calibrate_header,
-        sizeof(app->calibrate_header),
-        "CO2 %08lX",
-        (unsigned long)app->co2_new.id);
+    char device[NETATMO_NAME_SIZE];
+    format_device(app, app->co2_new.id, device, sizeof(device));
+    snprintf(app->calibrate_header, sizeof(app->calibrate_header), "CO2 %s", device);
     dialog_ex_set_header(dialog, app->calibrate_header, 64, 4, AlignCenter, AlignTop);
     dialog_ex_set_text(dialog, app->calibrate_text, 64, 33, AlignCenter, AlignCenter);
     dialog_ex_set_left_button_text(dialog, left);
@@ -334,10 +332,12 @@ void draw_calibrate(Canvas* canvas, void* context) {
     const NetatmoCo2Cal* found = calibration_find(app, id);
     NetatmoCo2Cal cal = {0};
     if(found) cal = *found;
+    char device[NETATMO_NAME_SIZE];
+    format_device(app, id, device, sizeof(device));
     furi_mutex_release(app->mutex);
 
     char line[40];
-    snprintf(line, sizeof(line), "CO2 %08lX", (unsigned long)id);
+    snprintf(line, sizeof(line), "CO2 %s", device);
     canvas_draw_str(canvas, 2, 10, line);
     canvas_draw_line(canvas, 0, 12, 127, 12);
     canvas_set_font(canvas, FontSecondary);

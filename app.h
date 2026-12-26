@@ -10,6 +10,7 @@
 #include <gui/view_dispatcher.h>
 #include <gui/modules/dialog_ex.h>
 #include <gui/modules/number_input.h>
+#include <gui/modules/text_input.h>
 #include <gui/modules/variable_item_list.h>
 #include <gui/modules/widget.h>
 #include <notification/notification.h>
@@ -34,6 +35,8 @@
 #define CO2_CAL_PATH    APP_DATA_PATH("co2.txt")
 #define BLOCK_MAX       32
 #define BLOCK_PATH      APP_DATA_PATH("blocked.txt")
+#define NAME_MAX_COUNT  32
+#define NAME_PATH       APP_DATA_PATH("names.txt")
 
 /* Readings that could not be saved yet, e.g. while the file is copied over USB */
 #define CSV_WAITING_MAX 32
@@ -76,6 +79,7 @@ typedef enum {
     ViewIdQuit,
     ViewIdClear,
     ViewIdDevice,
+    ViewIdName,
     ViewIdAbout,
 } ViewId;
 
@@ -157,7 +161,9 @@ typedef struct {
     DialogEx* ask_dialog;
     Ask ask;
     char ask_header[24];
-    View* view_device; /* remove or block one device */
+    View* view_device; /* name, remove or block one device */
+    TextInput* name_input;
+    char name_text[NETATMO_NAME_SIZE]; /* being typed */
     uint32_t device_id; /* which one; also for unblocking */
     uint8_t device_option;
     VariableItem* config_blocked;
@@ -198,6 +204,9 @@ typedef struct {
      * without a lock; 0 = unused. */
     volatile uint32_t blocked[BLOCK_MAX];
 
+    /* Changed by the app thread only, with the mutex held. */
+    NetatmoName names[NAME_MAX_COUNT];
+
     NetatmoCo2Cal co2_cal[CO2_CAL_MAX];
     uint8_t co2_cal_count;
     uint32_t indoor_ids[SENSOR_MAX + CO2_CAL_MAX]; /* offered for calibration in Config */
@@ -207,7 +216,7 @@ typedef struct {
     NetatmoCo2Match co2_match; /* for the ppm value being entered */
     uint8_t calibrate_option;
     bool calibrate_from_detail; /* Back goes there, otherwise to Config */
-    char calibrate_header[16];
+    char calibrate_header[24];
     char calibrate_text[96];
     uint8_t prune; /* index in prune_days[] */
     bool prune_pending; /* at the start, see prune_at_start() */
@@ -293,6 +302,8 @@ bool co2_cal_save(App* app);
 void co2_cal_load(App* app);
 bool blocklist_save(const App* app);
 void blocklist_load(App* app);
+bool names_save(const App* app);
+void names_load(App* app);
 void csv_path(const DateTime* day, char* out, size_t size);
 void csv_feed(
     App* app,
@@ -351,6 +362,10 @@ void calibrate_result(DialogExResult result, void* context);
 /* --- app_block.c --- */
 
 bool is_blocked(const App* app, uint32_t id);
+const char* device_name(const App* app, uint32_t id);
+void format_device(const App* app, uint32_t id, char* out, size_t size);
+void format_device_short(const App* app, uint32_t id, char* out, size_t size);
+TextInput* name_input_alloc(void);
 void ask_open(App* app, Ask ask);
 void ask_result(DialogExResult result, void* context);
 void device_open(App* app);
@@ -372,6 +387,7 @@ VariableItemList* config_list_alloc(App* app);
 App* app_from_model(void* context);
 void draw_options(Canvas* canvas, const char* const* options, uint8_t count, uint8_t selected);
 void refresh_view(View* view);
+void draw_fitted(Canvas* canvas, uint8_t x, uint8_t y, uint8_t width, const char* text);
 void draw_main(Canvas* canvas, void* context);
 /* Tom Thumb 4x6 for compact labels */
 extern const uint8_t u8g2_font_tom_thumb_4x6_tr[];

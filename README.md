@@ -36,7 +36,7 @@ minutes; until then a module shows `waiting`.
 | Right / Left (details) | Open [trends](#trends-and-history) / [CO2 calibration](#co2-calibration) of an indoor module |
 | OK (trends) | Switch between 1, 3, 6, 12 and 24 hours |
 | Hold OK (list) | Clear the list |
-| Hold OK (details) | Remove the device until its next signal, or [block](#block-a-device) it |
+| Hold OK (details) | [Name](#name-a-device) the device, remove it until its next signal, or [block](#block-a-device) it |
 
 Signs in the list:
 
@@ -56,6 +56,12 @@ for 5 minutes move below the active ones. Frames with impossible values are igno
 The third screen of the list shows how well the Flipper receives each device: the longer
 the bar, the closer it probably is. The arrow marks the strongest signal of the last minute. Walk slowly, as
 a new position can take half a minute to show.
+
+### Name a device
+
+A name of up to 12 characters replaces the ID on the screens of the app, in the list also
+the letter before it. Where there is less room, only its beginning is shown. Hold `_` on the keyboard for a space. CSV files keep the
+ID. The names of up to 32 devices are kept in `/ext/apps_data/netatmo_weather/names.txt`.
 
 ### Block a device
 
@@ -80,8 +86,8 @@ and press OK. The list of up to 32 IDs is kept in
 - **Purge after**: deletes CSV files and CO2 calibrations older than 7, 30, 90 or
   180 days for good, now and at each start. Off by default; press OK to confirm a
   new value.
-- **Delete history**: deletes all CSV files and CO2 calibrations at once. The settings and
-  blocked devices are kept.
+- **Delete history**: deletes all CSV files and CO2 calibrations at once. The settings,
+  names and blocked devices are kept.
 - **About**: version and the address of this repository.
 
 ### Screensaver
@@ -125,7 +131,7 @@ highest and lowest one, and the CO2 calibration.
 ### CO2 calibration
 
 Modules send CO2 as a raw number, so each one needs a reference point. In Config, choose
-the module (last six digits of its ID) under *CO2 calib.* and press OK, or press Left on
+the module (its name or the last six digits of its ID) under *CO2 calib.* and press OK, or press Left on
 its detail page. The screen shows its current calibration, if there is one, and
 these options:
 
