@@ -117,6 +117,7 @@ typedef struct {
 
 static const Digits full_digits = {.top = 7, .height = 50, .width = 25, .line = 7, .gap = 4};
 static const Digits large_digits = {.top = 2, .height = 42, .width = 21, .line = 6, .gap = 4};
+static const Digits count_digits = {.top = 7, .height = 29, .width = 15, .line = 5, .gap = 4};
 /* Two rows */
 static const Digits upper_digits = {.top = 0, .height = 35, .width = 18, .line = 5, .gap = 4};
 static const Digits lower_digits = {.top = 42, .height = 21, .width = 12, .line = 4, .gap = 3};
@@ -253,6 +254,16 @@ static void draw_wind(Canvas* canvas, const NetatmoReading* data) {
     draw_small(canvas, 107, 57, AlignCenter, wind_dir_cardinal(data->wind_dir_deg));
 }
 
+/* 7x14, 10x14 and 15x12, for what the modules measure */
+static const uint8_t thermometer[] =
+    {0x1c, 0x22, 0x22, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x5d, 0x5d, 0x5d, 0x41, 0x22, 0x1c};
+static const uint8_t large_drop[] = {0x30, 0x00, 0x30, 0x00, 0x78, 0x00, 0x78, 0x00, 0xfc, 0x00,
+                                     0xfc, 0x00, 0xfe, 0x01, 0xfe, 0x01, 0xff, 0x03, 0xfd, 0x03,
+                                     0xf9, 0x03, 0xf3, 0x03, 0xfe, 0x01, 0xfc, 0x00};
+static const uint8_t wind_symbol[] = {0xc0, 0x01, 0x20, 0x02, 0x00, 0x02, 0xff, 0x19,
+                                      0x00, 0x24, 0x00, 0x20, 0xff, 0x1f, 0x00, 0x00,
+                                      0xff, 0x00, 0x00, 0x01, 0x20, 0x01, 0xc0, 0x00};
+
 /* Number of modules of a base station, their types, and what they measure */
 static void draw_base_modules(Canvas* canvas, const App* app, const NetatmoReading* base) {
     const ModuleTypes types = linked_types(app, base);
@@ -267,7 +278,7 @@ static void draw_base_modules(Canvas* canvas, const App* app, const NetatmoReadi
     };
     char text[16];
     snprintf(text, sizeof(text), "%u", base->link_count);
-    draw_number(canvas, 0, 56, 0, text, large_digits);
+    draw_number(canvas, 0, 56, 0, text, count_digits);
     uint8_t y = 12;
     for(uint8_t i = 0; i < COUNT_OF(lines); ++i) {
         if(!lines[i].count) continue;
@@ -277,12 +288,26 @@ static void draw_base_modules(Canvas* canvas, const App* app, const NetatmoReadi
         draw_small(canvas, 76, y, AlignLeft, lines[i].name);
         y += 11;
     }
-    if(types.outdoor || types.indoor) {
-        draw_small(canvas, 18, 62, AlignLeft, "Temp");
-        canvas_draw_xbm(canvas, 47, 53, 7, 9, water_drop);
+    /* The symbols, centred: each one is followed by a gap. */
+    const uint8_t gap = 12;
+    bool climate = types.outdoor || types.indoor;
+    canvas_set_font(canvas, FontPrimary);
+    uint8_t co2_width = canvas_string_width(canvas, "CO2");
+    uint8_t width = (climate ? 7 + gap + 10 + gap : 0) + (types.indoor ? co2_width + gap : 0) +
+                    (types.wind ? 15 + gap : 0);
+    if(!width) return;
+    uint8_t x = (128 + gap - width) / 2;
+    if(climate) {
+        canvas_draw_xbm(canvas, x, 49, 7, 14, thermometer);
+        x += 7 + gap;
+        canvas_draw_xbm(canvas, x, 49, 10, 14, large_drop);
+        x += 10 + gap;
     }
-    if(types.indoor) draw_small(canvas, 61, 62, AlignLeft, "CO2");
-    if(types.wind) draw_small(canvas, 86, 62, AlignLeft, "Wind");
+    if(types.indoor) {
+        canvas_draw_str(canvas, x, 61, "CO2");
+        x += co2_width + gap;
+    }
+    if(types.wind) canvas_draw_xbm(canvas, x, 50, 15, 12, wind_symbol);
 }
 
 /* A mains plug, 30 x 44 */

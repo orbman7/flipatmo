@@ -101,8 +101,8 @@ typedef enum {
 typedef enum {
     ListReadingValue = 0,
     ListReadingCo2,
-    ListReadingModule, /* what the module reports about itself: battery and link */
     ListReadingSignal, /* how well the Flipper receives it, to locate a module */
+    ListReadingModule, /* what the module reports about itself: battery and link */
     ListReadingCount,
 } ListReading;
 

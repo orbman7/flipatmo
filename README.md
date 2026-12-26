@@ -30,7 +30,7 @@ minutes; until then a module shows `waiting`.
 | Control | Action |
 | --- | --- |
 | Up/Down | Select a device |
-| Right (list) | Next screen: temperature and humidity, CO2 overview, module status, [locate module](#locate-module) |
+| Right (list) | Next screen: temperature and humidity, CO2 overview, [locate module](#locate-module), module status |
 | Left (list) | Previous screen; from the first one, open [Config](#config) |
 | OK / Back | Open details / go back; in the list, Back asks before closing the app |
 | Right / Left (details) | Open [trends](#trends-and-history) / [CO2 calibration](#co2-calibration) of an indoor module |
@@ -53,7 +53,7 @@ for 5 minutes move below the active ones. Frames with impossible values are igno
 
 ### Locate module
 
-The last screen of the list shows how well the Flipper receives each device: the longer
+The third screen of the list shows how well the Flipper receives each device: the longer
 the bar, the closer it probably is. The arrow marks the strongest signal. Walk slowly, as
 a new position can take half a minute to show.
 
@@ -91,10 +91,10 @@ signal at the Flipper.
 - **Temperatures**: the temperature from the nearest outdoor module, or else from the
   nearest other one.
 - **CO2 overview**: the highest CO2 level of all calibrated modules.
-- **Module status**: battery of the nearest module and its link to the base station. For a
-  base station, a plug and the number of its modules.
 - **Locate module**: all values of the nearest module. For a base station, the number and
   types of its modules, and what they measure. Rain is not shown, as its format is unknown.
+- **Module status**: battery of the nearest module and its link to the base station. For a
+  base station, a plug and the number of its modules.
 
 Values older than 15 minutes are never shown: another device takes the place until the
 usual one is heard again, and without any the list comes back.
