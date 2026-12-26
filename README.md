@@ -72,7 +72,7 @@ and press OK. The list of up to 32 IDs is kept in
 - **CO2 calib.**: see [CO2 calibration](#co2-calibration).
 - **CO2 alert ppm**: CO2 values from this level on (default 1600) are highlighted.
 - **CO2 beep**: beeps for each received value at or above that level.
-- **Screensaver**: starts without a key press for 2 minutes (or 30 s, or `Off`) in the
+- **Screensaver**: starts without a key press for 1 minute (or 30 s, 2 minutes, or `Off`) in the
   list; any key ends it. See [Screensaver](#screensaver).
 - **Blocked**: [blocked devices](#block-a-device); OK unblocks the shown one.
 - **History report**: see [Trends and history](#trends-and-history).

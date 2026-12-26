@@ -31,7 +31,7 @@ static void config_beep_changed(VariableItem* item) {
 }
 
 static void config_show_saver(VariableItem* item, uint8_t index) {
-    static const char* const names[SAVER_COUNT] = {"Off", "30 s", "2 min"};
+    static const char* const names[SAVER_COUNT] = {"Off", "30 s", "1 min", "2 min"};
     variable_item_set_current_value_text(item, names[index]);
 }
 

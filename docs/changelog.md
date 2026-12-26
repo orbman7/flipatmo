@@ -1,7 +1,7 @@
 Unreleased:
 
 - CO2 calibration: a value below 420 ppm from a calibrated module becomes its new fresh air level at once.
-- Screensaver: after 2 minutes without a key press in the list, shows the temperature, the highest CO2 level, the state of the nearest module or all its values, depending on the screen. Config sets 30 s or turns it off.
+- Screensaver: after 1 minute without a key press in the list, shows the temperature, the highest CO2 level, the state of the nearest module or all its values, depending on the screen. Config sets 30 s or 2 minutes, or turns it off.
 - The list screens have titles: "CO2 overview", "Module status" and "Locate module" (was "Find a module").
 
 v1.1:

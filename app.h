@@ -273,7 +273,7 @@ static const uint8_t prune_days[] = {0, 7, 30, 90, 180};
 #define PRUNE_COUNT (sizeof(prune_days) / sizeof(prune_days[0]))
 
 /* The screensaver starts after this time without a key; 0 = never. */
-static const uint8_t saver_seconds[] = {0, 30, 120};
+static const uint8_t saver_seconds[] = {0, 30, 60, 120};
 #define SAVER_COUNT   (sizeof(saver_seconds) / sizeof(saver_seconds[0]))
 #define SAVER_DEFAULT 2
 
