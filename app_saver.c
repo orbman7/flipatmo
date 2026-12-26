@@ -2,12 +2,11 @@
  * when no key was pressed for a while. */
 #include "app.h"
 
-/* The shown device only changes for one that is this much stronger, so that two at
- * the same distance do not take turns. */
-#define SAVER_STRONGER_DB 6
-
 /* An older value is never shown. */
 #define SAVER_MAX_AGE_MS (15 * 60 * 1000)
+
+/* A high CO2 level takes turns with the other screens. */
+#define SAVER_ALERT_MS 4000
 
 /* --- What to show ------------------------------------------------------- */
 
@@ -27,32 +26,22 @@ static bool can_show(const App* app, const Sensor* sensor) {
     return (fields & needed) && is_recent(sensor->last_reading);
 }
 
-/* The nearest device by its signal, but with temperatures an outdoor module comes before
- * all others.  NULL if there is none with a recent value.  While the usual one is silent,
- * another one takes its place, but only until it is heard again.  The caller holds the
- * mutex. */
+static bool can_show_outdoor(const App* app, const Sensor* sensor) {
+    return sensor->data.kind == NetatmoKindOutdoor && can_show(app, sensor);
+}
+
+/* The nearest device to show, NULL if there is none with a recent value.  With temperatures
+ * an outdoor module comes before all others.  While the usual one is silent, another one
+ * takes its place, but only until it is heard again.  The caller holds the mutex. */
 static const Sensor* nearest(App* app) {
-    bool usual_silent = false;
-    for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        const Sensor* sensor = &app->sensors[i];
-        if(sensor->data.id == app->saver_usual_id) usual_silent = !can_show(app, sensor);
-    }
+    const Sensor* usual = sensor_find(app, app->saver_usual_id);
+    bool usual_silent = usual && !(can_show(app, usual) && heard_lately(app, usual));
     uint32_t preferred = usual_silent ? app->saver_id : app->saver_usual_id;
     const Sensor* best = NULL;
-    int best_score = 0;
-    for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        const Sensor* sensor = &app->sensors[i];
-        if(!can_show(app, sensor)) continue;
-        int score = sensor->rssi;
-        if(app->list_reading == ListReadingValue && sensor->data.kind == NetatmoKindOutdoor) {
-            score += 1000;
-        }
-        if(sensor->data.id == preferred) score += SAVER_STRONGER_DB;
-        if(!best || score > best_score) {
-            best = sensor;
-            best_score = score;
-        }
+    if(app->list_reading == ListReadingValue) {
+        best = nearest_sensor(app, can_show_outdoor, preferred);
     }
+    if(!best) best = nearest_sensor(app, can_show, preferred);
     app->saver_id = best ? best->data.id : 0;
     if(!usual_silent) app->saver_usual_id = app->saver_id;
     return best;
@@ -197,7 +186,6 @@ static void draw_small(Canvas* canvas, uint8_t x, uint8_t y, Align align, const 
 static void draw_temp(Canvas* canvas, float celsius, bool fahrenheit, const Digits* digits) {
     char text[12];
     float temp = fahrenheit ? netatmo_fahrenheit(celsius) : celsius;
-    if(temp > -0.05f && temp < 0) temp = 0; /* not "-0.0" */
     snprintf(text, sizeof(text), "%.1f", (double)temp);
     uint8_t x = draw_number(canvas, 0, 128, 10, text, *digits);
     canvas_draw_circle(canvas, x + 2, digits->top + 2, 2);
@@ -205,8 +193,13 @@ static void draw_temp(Canvas* canvas, float celsius, bool fahrenheit, const Digi
     canvas_draw_str(canvas, x, digits->top + 17, fahrenheit ? "F" : "C");
 }
 
-static void draw_co2(Canvas* canvas, uint16_t ppm) {
+/* White on black for a high level */
+static void draw_co2(Canvas* canvas, uint16_t ppm, bool high) {
     char text[12];
+    if(high) {
+        canvas_draw_box(canvas, 0, 0, 128, 64);
+        canvas_set_color(canvas, ColorWhite);
+    }
     snprintf(text, sizeof(text), "%u", ppm);
     uint8_t x = draw_number(canvas, 0, 128, 20, text, full_digits);
     canvas_set_font(canvas, FontSecondary);
@@ -364,9 +357,10 @@ static void saver_draw(Canvas* canvas, void* context) {
     canvas_set_color(canvas, ColorBlack);
 
     furi_mutex_acquire(app->mutex, FuriWaitForever);
-    if(app->list_reading == ListReadingCo2) {
-        uint16_t ppm = highest_co2(app);
-        if(ppm) draw_co2(canvas, ppm);
+    uint16_t ppm = highest_co2(app);
+    bool high = ppm && ppm >= app->co2_alert;
+    if(app->list_reading == ListReadingCo2 || (high && furi_get_tick() / SAVER_ALERT_MS % 2)) {
+        if(ppm) draw_co2(canvas, ppm, high);
     } else {
         /* Without a device, saver_update() is about to hide the screensaver. */
         const Sensor* sensor = nearest(app);
@@ -422,7 +416,12 @@ void saver_update(App* app) {
     } else if(app->list_reading == ListReadingCo2) {
         show = highest_co2(app) != 0;
     } else {
-        show = nearest(app) != NULL;
+        const Sensor* sensor = nearest(app);
+        show = sensor != NULL;
+        /* Between two devices about as near, the list helps more to locate one. */
+        if(show && !app->saver_shown && app->list_reading == ListReadingSignal) {
+            show = nearest_is_clear(app, sensor);
+        }
     }
     furi_mutex_release(app->mutex);
     if(show == app->saver_shown) return;

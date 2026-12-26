@@ -206,6 +206,15 @@ int main(int argc, char** argv) {
     for(uint8_t i = 0; i < 10; ++i)
         assert(many.modules[i].id == 0x01000000u + i && many.modules[i].records == 2);
 
+    /* A single record is enough for a base station. */
+    memset(&many, 0, sizeof(many));
+    memset(&r, 0, sizeof(r));
+    r.id = 0x00000100;
+    r.kind = NetatmoKindBase;
+    netatmo_report_add(&many, &r);
+    netatmo_report_finish(&many);
+    assert(many.count == 1);
+
     /* Fahrenheit as on the other screens, and whole numbers without "-0" */
     for(int32_t tenths = -600; tenths <= 900; ++tenths) {
         char expected[16], text[16];

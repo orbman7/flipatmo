@@ -27,7 +27,7 @@
 /* A lowest level above this is no fresh air.  A room that was only partly aired
  * reached 570 ppm: taking that for 420 would make all values 200 ppm too low. */
 #define CO2_CAL_MAX_PPM 500
-#define CO2_ENTER_MIN   300 /* ppm value from the Netatmo app */
+#define CO2_ENTER_MIN   NETATMO_FRESH_AIR_PPM /* ppm value from the Netatmo app */
 #define CO2_ENTER_MAX   5000
 #define CO2_STEADY_PPM  100 /* more change within 10 minutes makes a match doubtful */
 #define SECONDS_PER_DAY (24 * 60 * 60)
@@ -49,6 +49,8 @@
 #define SENSOR_MAX    24 /* a few stations with their modules */
 #define STALE_MS      (10 * 60 * 1000)
 #define SILENT_MS     (5 * 60 * 1000) /* below the active devices from then on */
+#define NEAR_MS       60000 /* an older signal does not tell how near a device is */
+#define NEARER_DB     6 /* a smaller difference between two devices means little */
 #define REFRESH_MS    500
 #define BASE_ROW_MS   (10 * 60 * 1000) /* a base station sends every 6 s */
 #define BASE_LOST_MS  60000
@@ -314,11 +316,17 @@ const char* radio_rate_name(const App* app); /* e.g. "100.8k" */
 /* --- app_sensors.c --- */
 
 uint32_t sensor_age(const Sensor* sensor);
+Sensor* sensor_find(App* app, uint32_t id);
+typedef bool (*SensorFilter)(const App* app, const Sensor* sensor);
+bool heard_lately(const App* app, const Sensor* sensor);
+const Sensor* nearest_sensor(const App* app, SensorFilter filter, uint32_t preferred);
+bool nearest_is_clear(const App* app, const Sensor* nearest);
 bool co2_is_high(const App* app, const Sensor* sensor);
 void update_co2(App* app, Sensor* sensor);
+void update_all_co2(App* app);
 bool apply_frame(App* app, const RxFrame* frame);
 void co2_alarm(App* app, uint32_t id);
-void correct_kind(const App* app, NetatmoReading* reading);
+void correct_kind(App* app, NetatmoReading* reading);
 void clear_sensors(App* app);
 void remove_device(App* app, uint32_t id);
 void arrange_sensors(App* app);
@@ -390,5 +398,3 @@ bool trend_input_callback(InputEvent* event, void* context);
 void saver_start(App* app);
 void saver_stop(App* app);
 void saver_update(App* app);
-
-/* --- netatmo_weather.c --- */

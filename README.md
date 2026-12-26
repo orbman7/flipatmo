@@ -54,7 +54,7 @@ for 5 minutes move below the active ones. Frames with impossible values are igno
 ### Locate module
 
 The third screen of the list shows how well the Flipper receives each device: the longer
-the bar, the closer it probably is. The arrow marks the strongest signal. Walk slowly, as
+the bar, the closer it probably is. The arrow marks the strongest signal of the last minute. Walk slowly, as
 a new position can take half a minute to show.
 
 ### Block a device
@@ -87,15 +87,19 @@ and press OK. The list of up to 32 IDs is kept in
 ### Screensaver
 
 It depends on the screen of the list. The nearest device is the one with the strongest
-signal at the Flipper.
+signal at the Flipper in the last minute.
 
 - **Temperatures**: the temperature from the nearest outdoor module, or else from the
   nearest other one.
 - **CO2 overview**: the highest CO2 level of all calibrated modules.
 - **Locate module**: all values of the nearest module. For a base station, the number and
   types of its modules, and what they measure. Rain is not shown, as its format is unknown.
+  The screensaver does not start while two devices are about equally near.
 - **Module status**: battery of the nearest module and its link to the base station. For a
   base station, a plug and the number of its modules.
+
+A CO2 level from *CO2 alert ppm* on is shown white on black, on the other screens every few
+seconds in turn with their values.
 
 Values older than 15 minutes are never shown: another device takes the place until the
 usual one is heard again, and without any the list comes back.
@@ -125,7 +129,7 @@ the module (last six digits of its ID) under *CO2 calib.* and press OK, or press
 its detail page. The screen shows its current calibration, if there is one, and
 these options:
 
-- **Enter ppm value** (more accurate): type the current value from the Netatmo app. That
+- **Enter ppm value** (more accurate): type the current value from the Netatmo app, at least 420. That
   value can be up to 10 minutes old, so the app compares it with the average of the
   readings of the last 10 minutes. It works best while the level is steady.
 - **Fresh air (420 ppm)**: the lowest level of the last 7 days counts as fresh air. Air
@@ -134,8 +138,8 @@ these options:
   compare with: if its room was not aired, all its values will be much too low.
 - **Delete calibration**: removes it, for example if it is wrong.
 
-If a calibrated module sends a value below 420 ppm, the app takes that value as fresh air
-and calibrates the module again at once, because air outside does not have less CO2.
+If a calibrated module sends two values in a row below 420 ppm, the app takes them as fresh
+air and calibrates the module again at once, because air outside does not have less CO2.
 After 7 days the app also repeats the calibration with fresh air by itself if the room was
 aired, and otherwise keeps the old one.
 

@@ -53,29 +53,49 @@ static void scan_start(App* app, uint32_t id, uint8_t first, uint8_t last, bool 
     furi_thread_start(app->scan_thread);
 }
 
+/* The current calibration of a module, NULL if it has none */
+const NetatmoCo2Cal* calibration_find(const App* app, uint32_t id) {
+    return netatmo_co2_cal_find(app->co2_cal, app->co2_cal_count, id);
+}
+
+/* Shows calibrate_text about the module co2_new.id; without a label there is no button. */
+static void calibrate_fill_dialog(App* app, const char* left, const char* right) {
+    DialogEx* dialog = app->calibrate_dialog;
+    snprintf(
+        app->calibrate_header,
+        sizeof(app->calibrate_header),
+        "CO2 %08lX",
+        (unsigned long)app->co2_new.id);
+    dialog_ex_set_header(dialog, app->calibrate_header, 64, 4, AlignCenter, AlignTop);
+    dialog_ex_set_text(dialog, app->calibrate_text, 64, 33, AlignCenter, AlignCenter);
+    dialog_ex_set_left_button_text(dialog, left);
+    dialog_ex_set_right_button_text(dialog, right);
+}
+
+static void calibrate_show(App* app, const char* left, const char* right) {
+    calibrate_fill_dialog(app, left, right);
+    view_dispatcher_switch_to_view(app->dispatcher, ViewIdCalibrate);
+}
+
 /* Take the lowest recent CO2 level of a module as fresh air: from the CSV files of
  * the last days, or the current value if they have none.  Refused if that level is far
  * above fresh air by the current calibration: the room was not aired then.  A
  * new module has nothing to judge by, so the question asks for it. */
 static void calibrate_answer(App* app, uint32_t id, uint32_t raw) {
     furi_mutex_acquire(app->mutex, FuriWaitForever);
-    for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        const NetatmoReading* data = &app->sensors[i].data;
-        if(!raw && data->id == id && (data->fields & NetatmoFieldCo2)) raw = data->co2_raw;
-    }
+    const Sensor* sensor = sensor_find(app, id);
+    if(!raw && sensor && (sensor->data.fields & NetatmoFieldCo2)) raw = sensor->data.co2_raw;
     furi_mutex_release(app->mutex);
 
     app->co2_new = (NetatmoCo2Cal){.id = id, .raw = raw, .ppm = NETATMO_FRESH_AIR_PPM};
     uint16_t ppm = 0;
     char last[16] = "never";
-    for(uint8_t i = 0; i < app->co2_cal_count; ++i) {
-        const NetatmoCo2Cal* cal = &app->co2_cal[i];
-        if(cal->id != id) continue;
+    const NetatmoCo2Cal* cal = calibration_find(app, id);
+    if(cal) {
         ppm = netatmo_co2_ppm(cal, raw);
         format_date(cal->date, last, sizeof(last));
     }
 
-    snprintf(app->calibrate_header, sizeof(app->calibrate_header), "CO2 %08lX", (unsigned long)id);
     bool allowed = raw && ppm <= CO2_CAL_MAX_PPM;
     if(!allowed) app->co2_new.raw = 0;
     if(!raw) {
@@ -102,32 +122,20 @@ static void calibrate_answer(App* app, uint32_t id, uint32_t raw) {
             ppm,
             NETATMO_FRESH_AIR_PPM);
     }
-    dialog_ex_set_header(
-        app->calibrate_dialog, app->calibrate_header, 64, 4, AlignCenter, AlignTop);
-    dialog_ex_set_text(
-        app->calibrate_dialog, app->calibrate_text, 64, 33, AlignCenter, AlignCenter);
-    dialog_ex_set_left_button_text(app->calibrate_dialog, "Back");
-    dialog_ex_set_right_button_text(app->calibrate_dialog, allowed ? "Set" : NULL);
+    calibrate_fill_dialog(app, "Back", allowed ? "Set" : NULL); /* it may have been left */
 }
 
 /* The answer follows when the files have been searched. */
 static void calibrate_ask_fresh(App* app, uint32_t id) {
     app->co2_new = (NetatmoCo2Cal){.id = id};
     app->co2_delete = false;
-    snprintf(app->calibrate_header, sizeof(app->calibrate_header), "CO2 %08lX", (unsigned long)id);
     snprintf(
         app->calibrate_text,
         sizeof(app->calibrate_text),
         "Searching the readings\nof the last %u days...",
         CO2_CAL_DAYS);
-    dialog_ex_set_header(
-        app->calibrate_dialog, app->calibrate_header, 64, 4, AlignCenter, AlignTop);
-    dialog_ex_set_text(
-        app->calibrate_dialog, app->calibrate_text, 64, 33, AlignCenter, AlignCenter);
-    dialog_ex_set_left_button_text(app->calibrate_dialog, "Back");
-    dialog_ex_set_right_button_text(app->calibrate_dialog, NULL);
     scan_start(app, id, 0, CO2_CAL_DAYS - 1, false);
-    view_dispatcher_switch_to_view(app->dispatcher, ViewIdCalibrate);
+    calibrate_show(app, "Back", NULL);
 }
 
 /* Replace or add the calibration of one module and save it with today's date. */
@@ -136,15 +144,12 @@ static bool calibration_store(App* app, NetatmoCo2Cal cal) {
     cal.checked = 0;
     bool changed = false;
     furi_mutex_acquire(app->mutex, FuriWaitForever);
-    uint8_t index = 0;
-    while(index < app->co2_cal_count && app->co2_cal[index].id != cal.id)
-        index++;
+    const NetatmoCo2Cal* old = calibration_find(app, cal.id);
+    uint8_t index = old ? old - app->co2_cal : app->co2_cal_count;
     if(index < CO2_CAL_MAX) {
         if(index == app->co2_cal_count) app->co2_cal_count++;
         app->co2_cal[index] = cal;
-        for(uint8_t i = 0; i < app->sensor_count; ++i) {
-            if(app->sensors[i].data.id == cal.id) update_co2(app, &app->sensors[i]);
-        }
+        update_all_co2(app);
         changed = true;
     }
     furi_mutex_release(app->mutex);
@@ -154,10 +159,8 @@ static bool calibration_store(App* app, NetatmoCo2Cal cal) {
 /* Whether to repeat the calibration of a module: if it is more than CO2_CAL_DAYS
  * days old, once a day.  Returns how many days before today to search, or 0. */
 static uint8_t calibrate_due(const App* app, uint32_t id) {
-    const NetatmoCo2Cal* cal = app->co2_cal;
-    while(cal < app->co2_cal + app->co2_cal_count && cal->id != id)
-        cal++;
-    if(cal == app->co2_cal + app->co2_cal_count) return 0;
+    const NetatmoCo2Cal* cal = calibration_find(app, id);
+    if(!cal) return 0;
 
     uint32_t today = date_today();
     if(cal->checked == today) return 0;
@@ -177,9 +180,7 @@ static void calibrate_repeat(App* app, uint32_t id, uint32_t raw) {
     /* It may have been deleted during the search. */
     uint8_t days = calibrate_due(app, id);
     if(!days) return;
-    NetatmoCo2Cal* cal = app->co2_cal;
-    while(cal->id != id)
-        cal++;
+    const NetatmoCo2Cal* cal = calibration_find(app, id);
 
     uint16_t ppm = raw ? netatmo_co2_ppm(cal, raw) : 0;
     bool allowed = raw && ppm <= CO2_CAL_MAX_PPM;
@@ -188,7 +189,7 @@ static void calibrate_repeat(App* app, uint32_t id, uint32_t raw) {
         saved = calibration_store(
             app, (NetatmoCo2Cal){.id = id, .raw = raw, .ppm = NETATMO_FRESH_AIR_PPM});
     } else {
-        cal->checked = date_today();
+        app->co2_cal[cal - app->co2_cal].checked = date_today();
         saved = co2_cal_save(app);
     }
     FURI_LOG_I(
@@ -201,14 +202,18 @@ static void calibrate_repeat(App* app, uint32_t id, uint32_t raw) {
         saved ? "" : ", cannot save");
 }
 
-/* Called for each CO2 frame.  There is no less CO2 than in fresh air, so a value below
- * that becomes the new calibration at once. */
+/* Called for each CO2 frame, which is already in the list.  There is no less CO2 than in
+ * fresh air, so two values in a row below that give a new calibration at once. */
 void calibrate_low(App* app, uint32_t id, uint32_t raw) {
     const NetatmoCo2Cal* cal = calibration_find(app, id);
-    if(!cal || !netatmo_co2_below_fresh_air(cal, raw)) return;
-    uint16_t ppm = netatmo_co2_ppm(cal, raw);
+    const Sensor* sensor = sensor_find(app, id);
+    if(!cal || !sensor) return;
+    uint8_t previous = (sensor->co2_next + CO2_SAMPLES - 2) % CO2_SAMPLES;
+    uint32_t fresh = netatmo_co2_new_fresh_air(cal, sensor->co2_samples[previous].raw, raw);
+    if(!fresh) return;
+    uint16_t ppm = netatmo_co2_ppm(cal, fresh);
     bool saved = calibration_store(
-        app, (NetatmoCo2Cal){.id = id, .raw = raw, .ppm = NETATMO_FRESH_AIR_PPM});
+        app, (NetatmoCo2Cal){.id = id, .raw = fresh, .ppm = NETATMO_FRESH_AIR_PPM});
     FURI_LOG_I(
         TAG,
         "%08lX %u ppm is below fresh air: recalibrated%s",
@@ -241,29 +246,6 @@ static void calibrate_set(App* app) {
     notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
 }
 
-static void calibrate_show(App* app, const char* left, const char* right) {
-    snprintf(
-        app->calibrate_header,
-        sizeof(app->calibrate_header),
-        "CO2 %08lX",
-        (unsigned long)app->co2_new.id);
-    dialog_ex_set_header(
-        app->calibrate_dialog, app->calibrate_header, 64, 4, AlignCenter, AlignTop);
-    dialog_ex_set_text(
-        app->calibrate_dialog, app->calibrate_text, 64, 33, AlignCenter, AlignCenter);
-    dialog_ex_set_left_button_text(app->calibrate_dialog, left);
-    dialog_ex_set_right_button_text(app->calibrate_dialog, right);
-    view_dispatcher_switch_to_view(app->dispatcher, ViewIdCalibrate);
-}
-
-/* The current calibration of a module, NULL if it has none */
-const NetatmoCo2Cal* calibration_find(const App* app, uint32_t id) {
-    for(uint8_t i = 0; i < app->co2_cal_count; ++i) {
-        if(app->co2_cal[i].id == id) return &app->co2_cal[i];
-    }
-    return NULL;
-}
-
 static void calibrate_ask_delete(App* app) {
     const NetatmoCo2Cal* cal = calibration_find(app, app->co2_new.id);
     if(!cal) return;
@@ -285,10 +267,8 @@ static void calibrate_number_result(void* context, int32_t number) {
     app->co2_new.raw = app->co2_match.raw;
     app->co2_new.ppm = (uint16_t)number;
     char now[24] = "not calibrated";
-    for(uint8_t i = 0; i < app->co2_cal_count; ++i) {
-        if(app->co2_cal[i].id != app->co2_new.id) continue;
-        snprintf(now, sizeof(now), "%u ppm", netatmo_co2_ppm(&app->co2_cal[i], app->co2_new.raw));
-    }
+    const NetatmoCo2Cal* cal = calibration_find(app, app->co2_new.id);
+    if(cal) snprintf(now, sizeof(now), "%u ppm", netatmo_co2_ppm(cal, app->co2_new.raw));
     /* A lower signal means more CO2. */
     int spread = netatmo_co2_ppm(&app->co2_new, app->co2_match.lowest) -
                  netatmo_co2_ppm(&app->co2_new, app->co2_match.highest);
@@ -304,14 +284,10 @@ static void calibrate_number_result(void* context, int32_t number) {
 
 /* The readings to compare with are taken now, as typing takes a while. */
 static void calibrate_ask_number(App* app) {
-    bool found = false;
     furi_mutex_acquire(app->mutex, FuriWaitForever);
-    for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        const Sensor* sensor = &app->sensors[i];
-        if(sensor->data.id != app->co2_new.id) continue;
-        found =
-            netatmo_co2_match(sensor->co2_samples, CO2_SAMPLES, furi_get_tick(), &app->co2_match);
-    }
+    const Sensor* sensor = sensor_find(app, app->co2_new.id);
+    bool found = sensor && netatmo_co2_match(
+                               sensor->co2_samples, CO2_SAMPLES, furi_get_tick(), &app->co2_match);
     furi_mutex_release(app->mutex);
     if(!found) {
         snprintf(
@@ -416,9 +392,7 @@ static void calibrate_delete(App* app) {
         if(app->co2_cal[i].id != app->co2_new.id) app->co2_cal[kept++] = app->co2_cal[i];
     }
     app->co2_cal_count = kept;
-    for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        update_co2(app, &app->sensors[i]);
-    }
+    update_all_co2(app);
     furi_mutex_release(app->mutex);
     bool ok = co2_cal_save(app);
     notification_message(app->notifications, ok ? &sequence_success : &sequence_error);

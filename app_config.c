@@ -75,9 +75,7 @@ static bool prune_now(App* app) {
         if(!is_older(app->co2_cal[i].date, days)) app->co2_cal[kept++] = app->co2_cal[i];
     }
     app->co2_cal_count = kept;
-    for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        update_co2(app, &app->sensors[i]);
-    }
+    update_all_co2(app);
     furi_mutex_release(app->mutex);
     if(kept != count && !co2_cal_save(app)) ok = false;
     FURI_LOG_I(
@@ -183,9 +181,7 @@ static bool history_delete(App* app) {
     furi_mutex_acquire(app->mutex, FuriWaitForever);
     if(!failed) app->csv_rows = 0;
     app->co2_cal_count = 0;
-    for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        update_co2(app, &app->sensors[i]);
-    }
+    update_all_co2(app);
     furi_mutex_release(app->mutex);
     return co2_cal_save(app) && !failed;
 }

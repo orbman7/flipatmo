@@ -249,10 +249,8 @@ static void draw_report_summary(Canvas* canvas, const NetatmoReportModule* modul
 static void
     draw_report_calibration(Canvas* canvas, const App* app, const NetatmoReportModule* module) {
     char line[40];
-    const NetatmoCo2Cal* cal = NULL;
-    for(uint8_t i = 0; i < app->history_cal_count; ++i) {
-        if(app->history_cal[i].id == module->id) cal = &app->history_cal[i];
-    }
+    const NetatmoCo2Cal* cal =
+        netatmo_co2_cal_find(app->history_cal, app->history_cal_count, module->id);
     if(!cal) {
         canvas_draw_str(canvas, 2, 26, "CO2 is not calibrated.");
         canvas_draw_str(canvas, 2, 38, "There are no ppm values yet.");

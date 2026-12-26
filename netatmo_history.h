@@ -110,7 +110,7 @@ typedef struct {
 } NetatmoOverview;
 
 void netatmo_report_add(NetatmoReport* report, const NetatmoRecord* record);
-/* Call at the end.  Removes devices with a single record that has no values:
+/* Call at the end.  Removes modules with a single record that has no values:
  * these are mostly noise that passed the checksum by chance. */
 void netatmo_report_finish(NetatmoReport* report);
 void netatmo_report_overview(const NetatmoReport* report, NetatmoOverview* overview);

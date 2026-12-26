@@ -10,6 +10,53 @@ uint32_t sensor_age(const Sensor* sensor) {
     return furi_get_tick() - (has_reading ? sensor->last_reading : sensor->last_seen);
 }
 
+/* NULL if it is not in the list.  Call with app->mutex held, unless this is the thread
+ * of the app, the only one that changes the list. */
+Sensor* sensor_find(App* app, uint32_t id) {
+    for(uint8_t i = 0; i < app->sensor_count; ++i) {
+        if(app->sensors[i].data.id == id) return &app->sensors[i];
+    }
+    return NULL;
+}
+
+/* --- The nearest device: the one with the strongest signal --- */
+
+/* Devices send every 6 s, so one that was not heard for a while may be far away now. */
+bool heard_lately(const App* app, const Sensor* sensor) {
+    UNUSED(app);
+    return furi_get_tick() - sensor->last_seen <= NEAR_MS;
+}
+
+/* The nearest one of those that pass the filter, NULL if there is none.  Devices not heard
+ * lately come last.  The preferred one, if there is one, only loses to one that is clearly
+ * nearer.  The caller holds the mutex. */
+const Sensor* nearest_sensor(const App* app, SensorFilter filter, uint32_t preferred) {
+    const Sensor* best = NULL;
+    int best_score = 0;
+    for(uint8_t i = 0; i < app->sensor_count; ++i) {
+        const Sensor* sensor = &app->sensors[i];
+        if(!filter(app, sensor)) continue;
+        int score = sensor->rssi;
+        if(!heard_lately(app, sensor)) score -= 1000;
+        if(sensor->data.id == preferred) score += NEARER_DB;
+        if(!best || score > best_score) {
+            best = sensor;
+            best_score = score;
+        }
+    }
+    return best;
+}
+
+/* False if another device is about as near, or nearer.  The caller holds the mutex. */
+bool nearest_is_clear(const App* app, const Sensor* nearest) {
+    for(uint8_t i = 0; i < app->sensor_count; ++i) {
+        const Sensor* sensor = &app->sensors[i];
+        if(sensor == nearest || !heard_lately(app, sensor)) continue;
+        if(nearest->rssi - sensor->rssi < NEARER_DB) return false;
+    }
+    return true;
+}
+
 bool co2_is_high(const App* app, const Sensor* sensor) {
     return sensor->co2_ppm && sensor->co2_ppm >= app->co2_alert;
 }
@@ -18,11 +65,14 @@ bool co2_is_high(const App* app, const Sensor* sensor) {
 void update_co2(App* app, Sensor* sensor) {
     sensor->co2_ppm = 0;
     if(!(sensor->data.fields & NetatmoFieldCo2)) return;
-    for(uint8_t i = 0; i < app->co2_cal_count; ++i) {
-        if(app->co2_cal[i].id == sensor->data.id) {
-            sensor->co2_ppm = netatmo_co2_ppm(&app->co2_cal[i], sensor->data.co2_raw);
-        }
-    }
+    const NetatmoCo2Cal* cal = calibration_find(app, sensor->data.id);
+    if(cal) sensor->co2_ppm = netatmo_co2_ppm(cal, sensor->data.co2_raw);
+}
+
+/* After a change of the calibrations.  Call with app->mutex held. */
+void update_all_co2(App* app) {
+    for(uint8_t i = 0; i < app->sensor_count; ++i)
+        update_co2(app, &app->sensors[i]);
 }
 
 /* The caller holds the mutex.  The same device stays selected, unless it is the
@@ -126,13 +176,7 @@ bool apply_frame(App* app, const RxFrame* frame) {
     const NetatmoReading* in = &frame->reading;
     furi_mutex_acquire(app->mutex, FuriWaitForever);
 
-    Sensor* sensor = NULL;
-    for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        if(app->sensors[i].data.id == in->id) {
-            sensor = &app->sensors[i];
-            break;
-        }
-    }
+    Sensor* sensor = sensor_find(app, in->id);
     bool is_new = (sensor == NULL);
     if(is_new) {
         /* Now and then, noise passes the 16-bit CRC by chance.  A full reading
@@ -204,12 +248,9 @@ bool base_row_due(App* app, uint32_t id) {
     bool due = false;
     uint32_t now = furi_get_tick();
     furi_mutex_acquire(app->mutex, FuriWaitForever);
-    for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        Sensor* sensor = &app->sensors[i];
-        if(sensor->data.id != id) continue;
-        due = !sensor->last_row || now - sensor->last_row >= BASE_ROW_MS;
-        if(due) sensor->last_row = now ? now : 1;
-    }
+    Sensor* sensor = sensor_find(app, id);
+    if(sensor) due = !sensor->last_row || now - sensor->last_row >= BASE_ROW_MS;
+    if(due) sensor->last_row = now ? now : 1;
     furi_mutex_release(app->mutex);
     return due;
 }
@@ -226,10 +267,8 @@ static const NotificationSequence sequence_co2_beep = {
 void co2_alarm(App* app, uint32_t id) {
     uint16_t ppm = 0;
     furi_mutex_acquire(app->mutex, FuriWaitForever);
-    for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        const Sensor* sensor = &app->sensors[i];
-        if(sensor->data.id == id && co2_is_high(app, sensor)) ppm = sensor->co2_ppm;
-    }
+    const Sensor* sensor = sensor_find(app, id);
+    if(sensor && co2_is_high(app, sensor)) ppm = sensor->co2_ppm;
     furi_mutex_release(app->mutex);
     if(!ppm || !app->co2_beep) return;
     FURI_LOG_I(TAG, "%08lX high CO2: %u ppm, beep", (unsigned long)id, ppm);
@@ -238,16 +277,10 @@ void co2_alarm(App* app, uint32_t id) {
 
 /* A reading that looks like one of an outdoor module can come from an indoor one with
  * nearly empty batteries.  That one was seen as an indoor module before. */
-void correct_kind(const App* app, NetatmoReading* reading) {
-    bool indoor = false;
-    for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        const NetatmoReading* known = &app->sensors[i].data;
-        if(known->id == reading->id && known->kind == NetatmoKindIndoor) indoor = true;
-    }
-    for(uint8_t i = 0; i < app->co2_cal_count; ++i) {
-        if(app->co2_cal[i].id == reading->id) indoor = true;
-    }
-    if(indoor) netatmo_as_indoor(reading);
+void correct_kind(App* app, NetatmoReading* reading) {
+    const Sensor* known = sensor_find(app, reading->id);
+    bool indoor = known && known->data.kind == NetatmoKindIndoor;
+    if(indoor || calibration_find(app, reading->id)) netatmo_as_indoor(reading);
 }
 
 void clear_sensors(App* app) {
@@ -263,11 +296,10 @@ void clear_sensors(App* app) {
 
 void remove_device(App* app, uint32_t id) {
     furi_mutex_acquire(app->mutex, FuriWaitForever);
-    for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        if(app->sensors[i].data.id != id) continue;
-        remove_sensor_at(app, i);
+    const Sensor* sensor = sensor_find(app, id);
+    if(sensor) {
+        remove_sensor_at(app, sensor - app->sensors);
         app->picked = app->selected > 0;
-        break;
     }
     furi_mutex_release(app->mutex);
 }

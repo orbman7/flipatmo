@@ -249,6 +249,17 @@ int main(void) {
         assert(!netatmo_co2_below_fresh_air(&low, raw));
     }
 
+    /* A new calibration takes two signals in a row; the lower one counts. */
+    low.raw = 157000;
+    assert(netatmo_co2_new_fresh_air(&low, 157100, 157300) == 157100);
+    assert(netatmo_co2_new_fresh_air(&low, 157300, 157100) == 157100);
+    assert(netatmo_co2_new_fresh_air(&low, 0, 157300) == 0);
+    assert(netatmo_co2_new_fresh_air(&low, 156000, 164500) == 0);
+    assert(netatmo_co2_new_fresh_air(&low, 164500, 156000) == 0);
+    NetatmoCo2Cal two[] = {{1, 5, 420, 0, 0}, {2, 6, 420, 0, 0}};
+    assert(netatmo_co2_cal_find(two, 2, 2) == &two[1]);
+    assert(!netatmo_co2_cal_find(two, 1, 2) && !netatmo_co2_cal_find(two, 0, 1));
+
     /* Calibration file: bad or short lines must not swallow the next one. */
     NetatmoCo2Cal parsed[3];
     const char* text = "01123403 155716 736 1706\r\n\n# note\n01123404 147083\n"

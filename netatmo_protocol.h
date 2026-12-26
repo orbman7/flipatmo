@@ -112,6 +112,11 @@ uint16_t netatmo_co2_ppm(const NetatmoCo2Cal* cal, uint32_t raw);
  * False if the signal is too far off to be real. */
 bool netatmo_co2_below_fresh_air(const NetatmoCo2Cal* cal, uint32_t raw);
 
+/* The new calibration signal if two successive signals are below fresh air, otherwise 0.
+ * It is the lower one of both, so that a single wrong signal cannot spoil a
+ * calibration. */
+uint32_t netatmo_co2_new_fresh_air(const NetatmoCo2Cal* cal, uint32_t previous, uint32_t raw);
+
 /* Received CO2 signals, to compare with a value from the Netatmo app */
 typedef struct {
     uint32_t time; /* ms */
@@ -143,6 +148,9 @@ bool netatmo_co2_match(
  * Lines that are not valid are skipped.  Returns the number of entries.
  */
 uint8_t netatmo_co2_cal_parse(const char* text, NetatmoCo2Cal* cals, uint8_t max);
+
+/* The calibration of a module, NULL if it has none */
+const NetatmoCo2Cal* netatmo_co2_cal_find(const NetatmoCo2Cal* cals, uint8_t count, uint32_t id);
 
 uint16_t netatmo_crc16(const uint8_t* data, size_t size);
 

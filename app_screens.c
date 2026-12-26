@@ -208,18 +208,6 @@ static void draw_nearest(Canvas* canvas, uint8_t text_y) {
     canvas_draw_line(canvas, 125, text_y - 4, 127, text_y - 4);
 }
 
-/* The device with the strongest signal, SENSOR_MAX if there is none.  An old signal
- * does not count.  The caller holds the mutex. */
-static uint8_t nearest_device(const App* app) {
-    uint8_t nearest = SENSOR_MAX;
-    for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        const Sensor* sensor = &app->sensors[i];
-        if(furi_get_tick() - sensor->last_seen > STALE_MS) continue;
-        if(nearest == SENSOR_MAX || sensor->rssi > app->sensors[nearest].rssi) nearest = i;
-    }
-    return nearest;
-}
-
 static void draw_sensor_row(
     Canvas* canvas,
     const Sensor* sensor,
@@ -416,7 +404,7 @@ void draw_main(Canvas* canvas, void* context) {
             if(first > 0) canvas_draw_line(canvas, 116 - i, 54 + i, 116 + i, 54 + i);
             if(first + 4 < count) canvas_draw_line(canvas, 116 - i, 62 - i, 116 + i, 62 - i);
         }
-        uint8_t nearest = list_reading == ListReadingSignal ? nearest_device(app) : SENSOR_MAX;
+        const Sensor* nearest = finding ? nearest_sensor(app, heard_lately, 0) : NULL;
         canvas_set_font(canvas, FontKeyboard);
         for(uint8_t row = 0; row < 4; ++row) {
             uint8_t index = first + row;
@@ -430,7 +418,7 @@ void draw_main(Canvas* canvas, void* context) {
                 list_reading,
                 app->fahrenheit,
                 list_reading == ListReadingCo2 && co2_is_high(app, &app->sensors[index]),
-                index == nearest);
+                &app->sensors[index] == nearest);
         }
     }
 

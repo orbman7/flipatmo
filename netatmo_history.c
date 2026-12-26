@@ -165,11 +165,10 @@ bool netatmo_record_parse(const char* line, NetatmoRecord* record) {
 
 void netatmo_record_calibrate(NetatmoRecord* record, const NetatmoCo2Cal* cals, uint8_t count) {
     if(!record->co2_raw) return;
-    for(uint8_t i = 0; i < count; ++i) {
-        if(cals[i].id != record->id) continue;
-        record->value[NetatmoMetricCo2] = netatmo_co2_ppm(&cals[i], record->co2_raw) * 10;
-        record->metrics |= 1 << NetatmoMetricCo2;
-    }
+    const NetatmoCo2Cal* cal = netatmo_co2_cal_find(cals, count, record->id);
+    if(!cal) return;
+    record->value[NetatmoMetricCo2] = netatmo_co2_ppm(cal, record->co2_raw) * 10;
+    record->metrics |= 1 << NetatmoMetricCo2;
 }
 
 void netatmo_fresh_air_add(NetatmoFreshAir* search, const NetatmoRecord* record) {
@@ -229,7 +228,8 @@ int32_t netatmo_stats_average(const NetatmoStats* stats) {
 }
 
 static bool is_noise(const NetatmoReportModule* module) {
-    if(module->records > 1) return false;
+    /* A base station is only saved after a second frame, so it is real. */
+    if(module->records > 1 || module->kind == NetatmoKindBase) return false;
     for(uint8_t i = 0; i < NetatmoMetricCount; ++i) {
         if(module->stats[i].count) return false;
     }

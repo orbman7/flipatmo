@@ -496,11 +496,8 @@ void csv_append(App* app, const RxFrame* frame) {
         (unsigned)row.time.second);
 
     uint16_t ppm = 0;
-    for(uint8_t i = 0; i < app->co2_cal_count; ++i) {
-        if(app->co2_cal[i].id == reading->id && (reading->fields & NetatmoFieldCo2)) {
-            ppm = netatmo_co2_ppm(&app->co2_cal[i], reading->co2_raw);
-        }
-    }
+    const NetatmoCo2Cal* cal = calibration_find(app, reading->id);
+    if(cal && (reading->fields & NetatmoFieldCo2)) ppm = netatmo_co2_ppm(cal, reading->co2_raw);
     char line[256];
     if(!netatmo_csv_row(reading, time, ppm, frame->rssi, line, sizeof(line))) return;
     row.line = strdup(line);
