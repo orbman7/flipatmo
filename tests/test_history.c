@@ -294,6 +294,34 @@ int main(int argc, char** argv) {
     trend.span = 24 * 3600;
     assert(netatmo_trend_max_gap(&trend) == 1);
 
+    /* The left edge of a graph that starts later; columns are 40 s wide. */
+    bool gap;
+    netatmo_trend_init(&trend, 7, 10000, 3600);
+    r.id = 7;
+    r.time = 10400;
+    r.value[NetatmoMetricTemp] = 200;
+    netatmo_trend_add(&trend, &r);
+    assert(netatmo_trend_needs_earlier(&trend));
+    assert(!netatmo_trend_edge(&trend, t, &value, &gap));
+    r.time = 6399; /* too old */
+    netatmo_trend_add(&trend, &r);
+    assert(netatmo_trend_needs_earlier(&trend));
+    r.time = 6400;
+    r.value[NetatmoMetricTemp] = 100;
+    netatmo_trend_add(&trend, &r);
+    assert(!netatmo_trend_needs_earlier(&trend));
+    assert(netatmo_trend_edge(&trend, t, &value, &gap) && value == 190 && gap);
+    r.time = 9600;
+    netatmo_trend_add(&trend, &r);
+    r.time = 9000; /* not the latest */
+    r.value[NetatmoMetricTemp] = 0;
+    netatmo_trend_add(&trend, &r);
+    assert(netatmo_trend_edge(&trend, t, &value, &gap) && value == 150 && !gap);
+    assert(t->stats.count == 1 && t->stats.min == 200 && t->last == 200);
+    r.time = 10000; /* now it starts at the edge by itself */
+    netatmo_trend_add(&trend, &r);
+    assert(!netatmo_trend_edge(&trend, t, &value, &gap));
+
     printf("All history tests passed.\n");
     return 0;
 }

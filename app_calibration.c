@@ -20,7 +20,7 @@ static uint32_t csv_fresh_air(App* app, uint32_t id, uint8_t first, uint8_t last
         char path[48];
         datetime_timestamp_to_datetime(timestamp - (i - 1) * SECONDS_PER_DAY, &day);
         csv_path(&day, path, sizeof(path));
-        csv_feed(app, path, 0, &app->scan_cancel, fresh_air_line, &search);
+        csv_feed(app, path, 0, 0, &app->scan_cancel, fresh_air_line, &search);
     }
     return search.raw;
 }

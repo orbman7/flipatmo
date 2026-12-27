@@ -309,6 +309,7 @@ void csv_feed(
     App* app,
     const char* path,
     uint32_t start_time,
+    uint32_t end_time,
     const volatile bool* cancel,
     NetatmoLineCallback callback,
     void* context);

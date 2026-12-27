@@ -123,6 +123,8 @@ typedef struct {
     NetatmoStats stats;
     int32_t last;
     uint32_t last_time;
+    int32_t before; /* latest value from the period of the same length before */
+    uint32_t before_time; /* 0 = none */
     int32_t sum[NETATMO_TREND_COLUMNS];
     uint16_t count[NETATMO_TREND_COLUMNS];
 } NetatmoTrendMetric;
@@ -141,3 +143,13 @@ bool netatmo_trend_column(const NetatmoTrendMetric* metric, uint8_t column, int3
 /* How many columns apart two values may be to belong together: 15 minutes, since
  * CO2 comes every 5 minutes or so and a frame can get lost. */
 uint8_t netatmo_trend_max_gap(const NetatmoTrend* trend);
+/* True if a graph does not start at the left edge and no value from before is known. */
+bool netatmo_trend_needs_earlier(const NetatmoTrend* trend);
+/* The value at the left edge, on the line from the value before to the first one.
+ * gap: these two are too far apart to belong together.  False if there is none, or
+ * if it is not needed. */
+bool netatmo_trend_edge(
+    const NetatmoTrend* trend,
+    const NetatmoTrendMetric* metric,
+    int32_t* value,
+    bool* gap);

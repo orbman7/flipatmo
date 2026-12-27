@@ -50,7 +50,7 @@ static void history_report(App* app) {
         if(!(days[age / 8] & (1 << age % 8))) continue;
         char path[48];
         csv_path_of_day(today - age, path, sizeof(path));
-        csv_feed(app, path, 0, &app->history_cancel, report_line, app);
+        csv_feed(app, path, 0, 0, &app->history_cancel, report_line, app);
         app->report_files_done++;
     }
     netatmo_report_finish(app->report);
@@ -70,13 +70,24 @@ static void trend_line(const char* line, void* context) {
     netatmo_trend_add(app->trend_new, &record);
 }
 
-static void history_trend(App* app) {
-    uint32_t start = app->trend_new->start;
-    uint32_t end = start + app->trend_new->span - 1;
-    for(uint32_t day = start / SECONDS_PER_DAY; day <= end / SECONDS_PER_DAY; ++day) {
+/* start <= time < end */
+static void trend_read(App* app, uint32_t start, uint32_t end) {
+    for(uint32_t day = start / SECONDS_PER_DAY; day <= (end - 1) / SECONDS_PER_DAY; ++day) {
         char path[48];
         csv_path_of_day(day, path, sizeof(path));
-        csv_feed(app, path, start, &app->history_cancel, trend_line, app);
+        csv_feed(app, path, start, end, &app->history_cancel, trend_line, app);
+    }
+}
+
+static void history_trend(App* app) {
+    uint32_t start = app->trend_new->start;
+    uint32_t span = app->trend_new->span;
+    trend_read(app, start, start + span);
+    /* For the left edge of the graphs.  Mostly the last minutes before are enough. */
+    const uint32_t earlier[] = {MIN(30u * 60, span), span};
+    for(uint8_t i = 0; i < COUNT_OF(earlier) && !app->history_cancel; ++i) {
+        if(start <= earlier[i] || !netatmo_trend_needs_earlier(app->trend_new)) break;
+        trend_read(app, start - earlier[i], start);
     }
     if(app->history_cancel) return;
     furi_mutex_acquire(app->mutex, FuriWaitForever);
@@ -519,8 +530,16 @@ static void draw_trend_metric(
         canvas_set_color(canvas, ColorWhite);
     }
 
+    int32_t edge;
+    bool gap = false;
+    bool has_edge = netatmo_trend_edge(trend, data, &edge, &gap);
     int32_t low = data->stats.min;
-    int32_t range = data->stats.max - low;
+    int32_t high = data->stats.max;
+    if(has_edge) {
+        low = MIN(low, edge);
+        high = MAX(high, edge);
+    }
+    int32_t range = high - low;
     if(range < min_range[metric]) {
         low -= (min_range[metric] - range) / 2;
         range = min_range[metric];
@@ -531,11 +550,15 @@ static void draw_trend_metric(
     int16_t last_y = 0;
     for(uint8_t x = 0; x < NETATMO_TREND_COLUMNS; ++x) {
         int32_t value;
-        if(!netatmo_trend_column(data, x, &value)) continue;
+        if(x == 0 && has_edge) {
+            value = edge;
+        } else if(!netatmo_trend_column(data, x, &value)) {
+            continue;
+        }
         int16_t y = top + 2 + graph_height - 1 - (value - low) * (graph_height - 1) / range;
         if(last_x < 0) {
             canvas_draw_dot(canvas, x, y);
-        } else if(x - last_x <= max_gap) {
+        } else if(x - last_x <= max_gap && !gap) {
             canvas_draw_line(canvas, last_x, last_y, x, y);
         } else {
             /* Nothing received for a while: dots in between */
@@ -547,6 +570,7 @@ static void draw_trend_metric(
             }
             canvas_draw_dot(canvas, x, y);
         }
+        if(x) gap = false; /* only about the line from the edge */
         last_x = x;
         last_y = y;
     }

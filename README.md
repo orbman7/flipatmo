@@ -126,7 +126,8 @@ example while you copy it over USB, up to 32 readings wait and are saved later.
 
 **Trends** (Right on the detail page) are graphs of the saved values. The large
 number is the latest value, the small ones are the lowest and highest. A dotted
-line bridges a time without data.
+line bridges a time without data. If values are missing on the left, the line starts
+from the last value of the period before.
 
 The **history report** (in Config) covers the last 366 days. It starts with an overview: the time span and the
 number of modules and blocked devices. Down goes to the modules, Right/Left to the pages of a module: its

@@ -319,7 +319,17 @@ void netatmo_trend_init(NetatmoTrend* trend, uint32_t id, uint32_t start, uint32
 }
 
 void netatmo_trend_add(NetatmoTrend* trend, const NetatmoRecord* record) {
-    if(record->id != trend->id || record->time < trend->start) return;
+    if(record->id != trend->id) return;
+    if(record->time < trend->start) {
+        if(trend->start - record->time > trend->span) return;
+        for(uint8_t i = 0; i < NetatmoMetricCount; ++i) {
+            NetatmoTrendMetric* metric = &trend->metrics[i];
+            if(!(record->metrics & (1 << i)) || record->time < metric->before_time) continue;
+            metric->before_time = record->time;
+            metric->before = record->value[i];
+        }
+        return;
+    }
     uint32_t offset = record->time - trend->start;
     if(offset >= trend->span) return;
     uint8_t column = (uint8_t)((uint64_t)offset * NETATMO_TREND_COLUMNS / trend->span);
@@ -346,4 +356,31 @@ bool netatmo_trend_column(const NetatmoTrendMetric* metric, uint8_t column, int3
 uint8_t netatmo_trend_max_gap(const NetatmoTrend* trend) {
     uint32_t gap = (15 * 60 * NETATMO_TREND_COLUMNS + trend->span - 1) / trend->span;
     return gap ? gap : 1;
+}
+
+bool netatmo_trend_needs_earlier(const NetatmoTrend* trend) {
+    for(uint8_t i = 0; i < NetatmoMetricCount; ++i) {
+        const NetatmoTrendMetric* metric = &trend->metrics[i];
+        if(metric->stats.count && !metric->count[0] && !metric->before_time) return true;
+    }
+    return false;
+}
+
+bool netatmo_trend_edge(
+    const NetatmoTrend* trend,
+    const NetatmoTrendMetric* metric,
+    int32_t* value,
+    bool* gap) {
+    if(!metric->before_time || metric->count[0]) return false;
+    uint8_t column = 1;
+    int32_t first;
+    while(!netatmo_trend_column(metric, column, &first)) {
+        if(++column == NETATMO_TREND_COLUMNS) return false;
+    }
+    /* Seconds from the value before to the edge, and to the first value */
+    int64_t edge = trend->start - metric->before_time;
+    int64_t distance = edge + (int64_t)column * trend->span / NETATMO_TREND_COLUMNS;
+    *value = metric->before + (int32_t)((first - metric->before) * edge / distance);
+    *gap = distance * NETATMO_TREND_COLUMNS > (int64_t)netatmo_trend_max_gap(trend) * trend->span;
+    return true;
 }

@@ -345,10 +345,13 @@ static uint32_t csv_find_time(
     return low;
 }
 
+/* Feeds the lines from start_time on, and until end_time; 0 = no limit.  Some lines
+ * outside of these times may come, too. */
 void csv_feed(
     App* app,
     const char* path,
     uint32_t start_time,
+    uint32_t end_time,
     const volatile bool* cancel,
     NetatmoLineCallback callback,
     void* context) {
@@ -361,6 +364,11 @@ void csv_feed(
         netatmo_lines_feed(lines, buffer, size, callback, context);
         offset += size;
         if(size < HISTORY_PIECE) break;
+        if(!end_time) continue;
+        buffer[size] = '\0';
+        const char* line = strchr(buffer, '\n');
+        uint32_t line_time;
+        if(line && netatmo_record_time(line + 1, &line_time) && line_time >= end_time) break;
     }
     free(lines);
     free(buffer);

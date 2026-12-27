@@ -3,6 +3,7 @@ Unreleased:
 - A rare frame of the indoor modules is now read as temperature and humidity instead of being saved as unknown. Its extra block, of unknown meaning, goes to the `raw` column of the CSV file.
 - The outdoor module shows the real voltage of its two cells, on the screensaver and in the CSV file. It was twice as high before. The percentage stays the same.
 - The history report covers the last 366 days at most, which limits the memory it needs.
+- Trends: if values are missing on the left, the line starts from the last value of the period before.
 
 v1.2.1:
 
