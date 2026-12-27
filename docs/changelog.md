@@ -1,4 +1,4 @@
-Unreleased:
+v1.2.1:
 
 - Screensaver: also on the detail page, always for the device shown there.
 - Screensaver: the first screen shows the average temperature of all outdoor modules, or without any that of the indoor modules.
