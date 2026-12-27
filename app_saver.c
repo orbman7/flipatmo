@@ -2,9 +2,6 @@
  * when no key was pressed for a while. */
 #include "app.h"
 
-/* An older value is never shown. */
-#define SAVER_MAX_AGE_MS (15 * 60 * 1000)
-
 /* A CO2 level above this comes with the name of its module. */
 #define SAVER_NAME_PPM 800
 
@@ -13,41 +10,40 @@
 
 /* --- What to show ------------------------------------------------------- */
 
-static bool is_recent(uint32_t tick) {
-    return furi_get_tick() - tick <= SAVER_MAX_AGE_MS;
-}
-
-/* Whether a device has something recent to show on the current list screen */
+/* Whether a device has something recent to show on the screens for the nearest one */
 static bool can_show(const App* app, const Sensor* sensor) {
-    uint8_t fields = sensor->data.fields;
-    if(app->list_reading == ListReadingValue) {
-        return (fields & NetatmoFieldTemp) && is_recent(sensor->last_reading);
-    }
     if(sensor->data.kind == NetatmoKindBase) return is_recent(sensor->last_seen);
     uint8_t needed = app->list_reading == ListReadingModule ? NetatmoFieldBattery :
                                                               NetatmoFieldTemp | NetatmoFieldWind;
-    return (fields & needed) && is_recent(sensor->last_reading);
+    return (sensor->data.fields & needed) && is_recent(sensor->last_reading);
 }
 
-static bool can_show_outdoor(const App* app, const Sensor* sensor) {
-    return sensor->data.kind == NetatmoKindOutdoor && can_show(app, sensor);
-}
-
-/* The nearest device to show, NULL if there is none with a recent value.  With temperatures
- * an outdoor module comes before all others.  While the usual one is silent, another one
- * takes its place, but only until it is heard again.  The caller holds the mutex. */
+/* The nearest device to show, NULL if there is none with a recent value.  While the usual
+ * one is silent, another one takes its place, but only until it is heard again.  The caller
+ * holds the mutex. */
 static const Sensor* nearest(App* app) {
     const Sensor* usual = sensor_find(app, app->saver_usual_id);
     bool usual_silent = usual && !(can_show(app, usual) && heard_lately(app, usual));
     uint32_t preferred = usual_silent ? app->saver_id : app->saver_usual_id;
-    const Sensor* best = NULL;
-    if(app->list_reading == ListReadingValue) {
-        best = nearest_sensor(app, can_show_outdoor, preferred);
-    }
-    if(!best) best = nearest_sensor(app, can_show, preferred);
+    const Sensor* best = nearest_sensor(app, can_show, preferred);
     app->saver_id = best ? best->data.id : 0;
     if(!usual_silent) app->saver_usual_id = app->saver_id;
     return best;
+}
+
+/* The base only sends the last byte of the IDs of its modules. */
+static bool is_linked(const NetatmoReading* base, const NetatmoReading* data, uint8_t link) {
+    return data->kind != NetatmoKindBase && data->sync == base->sync &&
+           (data->id & 0xFF) == base->links[link].module;
+}
+
+/* Whether a device is a module of this base station; without one, all devices pass. */
+static bool belongs_to(const NetatmoReading* base, const NetatmoReading* data) {
+    if(!base) return true;
+    for(uint8_t i = 0; i < base->link_count; ++i) {
+        if(is_linked(base, data, i)) return true;
+    }
+    return false;
 }
 
 /* CO2 level in ppm, 0 if the module is not calibrated or the value is old */
@@ -55,12 +51,13 @@ static uint16_t recent_co2(const Sensor* sensor) {
     return is_recent(sensor->last_co2) ? sensor->co2_ppm : 0;
 }
 
-/* The module with the highest level, NULL if no level is known.  The caller holds the
- * mutex. */
-static const Sensor* highest_co2(const App* app) {
+/* The module with the highest level, NULL if no level is known.  With a base station, only
+ * its modules count.  The caller holds the mutex. */
+static const Sensor* highest_co2(const App* app, const NetatmoReading* base) {
     const Sensor* highest = NULL;
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
         const Sensor* sensor = &app->sensors[i];
+        if(!belongs_to(base, &sensor->data)) continue;
         if(recent_co2(sensor) > (highest ? highest->co2_ppm : 0)) highest = sensor;
     }
     return highest;
@@ -73,12 +70,6 @@ typedef struct {
     uint8_t wind;
     uint8_t other; /* undocumented, or not received yet */
 } ModuleTypes;
-
-/* The base only sends the last byte of their IDs. */
-static bool is_linked(const NetatmoReading* base, const NetatmoReading* data, uint8_t link) {
-    return data->kind != NetatmoKindBase && data->sync == base->sync &&
-           (data->id & 0xFF) == base->links[link].module;
-}
 
 /* The types come from their own frames.  The caller holds the mutex. */
 static ModuleTypes linked_types(const App* app, const NetatmoReading* base) {
@@ -102,47 +93,55 @@ static ModuleTypes linked_types(const App* app, const NetatmoReading* base) {
     return types;
 }
 
-/* Recent values of the modules of a base station */
+/* Averages of the recent values */
 typedef struct {
     bool outdoor;
     bool indoor;
     float outdoor_c;
-    float indoor_c; /* average */
-    uint16_t co2_ppm; /* average of the calibrated ones, 0 = none */
-} BaseValues;
+    float indoor_c;
+    uint16_t co2_ppm; /* of the calibrated modules, 0 = none */
+} Averages;
 
-/* The caller holds the mutex. */
-static BaseValues base_values(const App* app, const NetatmoReading* base) {
-    BaseValues values = {0};
-    int32_t tenths = 0;
+/* Whole tenths, so that it is never printed as "-0.0" */
+static float average_temp(int32_t tenths, uint8_t count) {
+    return count ? netatmo_tenths_round(tenths * 10 / count) * 0.1f : 0;
+}
+
+/* Of the modules of a base station, or of all devices without one.  The caller holds the
+ * mutex. */
+static Averages averages(const App* app, const NetatmoReading* base) {
+    int32_t outdoor_tenths = 0;
+    int32_t indoor_tenths = 0;
     uint32_t ppm = 0;
-    uint8_t temps = 0;
+    uint8_t outdoor = 0;
+    uint8_t indoor = 0;
     uint8_t levels = 0;
-    for(uint8_t i = 0; i < base->link_count; ++i) {
-        for(uint8_t j = 0; j < app->sensor_count; ++j) {
-            const Sensor* sensor = &app->sensors[j];
-            const NetatmoReading* data = &sensor->data;
-            if(!is_linked(base, data, i)) continue;
-            uint16_t level = recent_co2(sensor);
-            if(level) {
-                ppm += level;
-                levels++;
-            }
-            if(!(data->fields & NetatmoFieldTemp) || !is_recent(sensor->last_reading)) continue;
-            if(data->kind == NetatmoKindOutdoor) {
-                values.outdoor = true;
-                values.outdoor_c = data->temp_c;
-            } else {
-                tenths += (int32_t)(data->temp_c * 10 + (data->temp_c < 0 ? -0.5f : 0.5f));
-                temps++;
-            }
+    for(uint8_t i = 0; i < app->sensor_count; ++i) {
+        const Sensor* sensor = &app->sensors[i];
+        const NetatmoReading* data = &sensor->data;
+        if(!belongs_to(base, data)) continue;
+        uint16_t level = recent_co2(sensor);
+        if(level) {
+            ppm += level;
+            levels++;
+        }
+        if(!(data->fields & NetatmoFieldTemp) || !is_recent(sensor->last_reading)) continue;
+        int32_t tenths = (int32_t)(data->temp_c * 10 + (data->temp_c < 0 ? -0.5f : 0.5f));
+        if(data->kind == NetatmoKindOutdoor) {
+            outdoor_tenths += tenths;
+            outdoor++;
+        } else {
+            indoor_tenths += tenths;
+            indoor++;
         }
     }
-    values.indoor = temps > 0;
-    /* Whole tenths, so that it is never printed as "-0.0" */
-    if(temps) values.indoor_c = netatmo_tenths_round(tenths * 10 / temps) * 0.1f;
-    if(levels) values.co2_ppm = (ppm + levels / 2) / levels;
-    return values;
+    return (Averages){
+        .outdoor = outdoor > 0,
+        .indoor = indoor > 0,
+        .outdoor_c = average_temp(outdoor_tenths, outdoor),
+        .indoor_c = average_temp(indoor_tenths, indoor),
+        .co2_ppm = levels ? (ppm + levels / 2) / levels : 0,
+    };
 }
 
 /* --- Large digits ------------------------------------------------------- */
@@ -392,10 +391,10 @@ static void draw_base_modules(Canvas* canvas, const App* app, const NetatmoReadi
 static const uint8_t house[] = {0x10, 0x00, 0x28, 0x00, 0x44, 0x00, 0x82, 0x00, 0x01, 0x01,
                                 0x82, 0x00, 0x82, 0x00, 0x82, 0x00, 0x82, 0x00, 0xfe, 0x00};
 
-/* Outdoor temperature beside the list of modules, and below them the averages of the indoor
- * ones.  Without any value only the modules. */
+/* Average outdoor temperature beside the list of modules, and below them the averages of the
+ * indoor ones.  Without any value only the modules. */
 static void draw_base_values(Canvas* canvas, const App* app, const NetatmoReading* base) {
-    const BaseValues values = base_values(app, base);
+    const Averages values = averages(app, base);
     if(!values.outdoor && !values.indoor) {
         draw_base_modules(canvas, app, base);
         return;
@@ -479,30 +478,35 @@ static void saver_draw(Canvas* canvas, void* context) {
     canvas_set_color(canvas, ColorBlack);
 
     furi_mutex_acquire(app->mutex, FuriWaitForever);
-    const Sensor* highest = highest_co2(app);
+    const ListReading screen = app->list_reading;
+    /* Without a device, saver_update() is about to hide the screensaver. */
+    const Sensor* sensor =
+        screen == ListReadingSignal || screen == ListReadingModule ? nearest(app) : NULL;
+    const NetatmoReading* base = sensor && sensor->data.kind == NetatmoKindBase ? &sensor->data :
+                                                                                  NULL;
+    const Sensor* highest = highest_co2(app, screen == ListReadingSignal ? base : NULL);
     bool high = highest && co2_is_high(app, highest);
-    if(app->list_reading == ListReadingCo2 || (high && furi_get_tick() / SAVER_ALERT_MS % 2)) {
+    if(screen == ListReadingCo2 || (high && furi_get_tick() / SAVER_ALERT_MS % 2)) {
         if(highest) draw_co2(canvas, app, highest);
-    } else {
-        /* Without a device, saver_update() is about to hide the screensaver. */
-        const Sensor* sensor = nearest(app);
-        bool base = sensor && sensor->data.kind == NetatmoKindBase;
-        if(!sensor) {
-        } else if(app->list_reading == ListReadingValue) {
-            draw_temp(canvas, 128, &sensor->data.temp_c, app->fahrenheit, &full_digits);
-        } else if(app->list_reading == ListReadingModule) {
-            if(base) {
-                draw_base_state(canvas, &sensor->data);
-            } else {
-                draw_module(canvas, &sensor->data);
-            }
-        } else if(base) {
-            draw_base_values(canvas, app, &sensor->data);
-        } else if(sensor->data.kind == NetatmoKindWind) {
-            draw_wind(canvas, &sensor->data);
+    } else if(screen == ListReadingValue) {
+        const Averages values = averages(app, NULL);
+        const float* temp = values.outdoor ? &values.outdoor_c :
+                            values.indoor  ? &values.indoor_c :
+                                             NULL;
+        if(temp) draw_temp(canvas, 128, temp, app->fahrenheit, &full_digits);
+    } else if(!sensor) {
+    } else if(screen == ListReadingModule) {
+        if(base) {
+            draw_base_state(canvas, base);
         } else {
-            draw_climate(canvas, sensor, app->fahrenheit);
+            draw_module(canvas, &sensor->data);
         }
+    } else if(base) {
+        draw_base_values(canvas, app, base);
+    } else if(sensor->data.kind == NetatmoKindWind) {
+        draw_wind(canvas, &sensor->data);
+    } else {
+        draw_climate(canvas, sensor, app->fahrenheit);
     }
     furi_mutex_release(app->mutex);
 }
@@ -536,7 +540,10 @@ void saver_update(App* app) {
         app->saver_id = 0; /* the next time it starts with the nearest device */
         app->saver_usual_id = 0;
     } else if(app->list_reading == ListReadingCo2) {
-        show = highest_co2(app) != NULL;
+        show = highest_co2(app, NULL) != NULL;
+    } else if(app->list_reading == ListReadingValue) {
+        const Averages values = averages(app, NULL);
+        show = values.outdoor || values.indoor;
     } else {
         const Sensor* sensor = nearest(app);
         show = sensor != NULL;

@@ -3,6 +3,11 @@
 
 #include <notification/notification_messages.h>
 
+/* The same limit everywhere: old values, silent devices, the screensaver */
+bool is_recent(uint32_t tick) {
+    return furi_get_tick() - tick <= RECENT_MS;
+}
+
 /* Modules check in every few seconds even when their readings are not received,
  * so a module with readings is judged by the age of those. */
 uint32_t sensor_age(const Sensor* sensor) {
@@ -122,9 +127,8 @@ static bool cursor_at_top(const App* app) {
 /* Move devices that fell silent down, and those heard again up. */
 void arrange_sensors(App* app) {
     furi_mutex_acquire(app->mutex, FuriWaitForever);
-    uint32_t now = furi_get_tick();
     for(uint8_t i = 0; i < app->sensor_count;) {
-        bool silent = now - app->sensors[i].last_seen > SILENT_MS;
+        bool silent = !is_recent(app->sensors[i].last_seen);
         if(app->sensors[i].silent == silent) {
             i++;
             continue;

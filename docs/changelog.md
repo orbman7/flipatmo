@@ -1,3 +1,9 @@
+Unreleased:
+
+- Screensaver: the first screen shows the average temperature of all outdoor modules, or without any that of the indoor modules.
+- Screensaver: for a base station, only values of its own modules are shown, also as the CO2 alert.
+- Values are marked as old, and silent devices move down the list, after 15 minutes. The detail page shows the clock as well.
+
 v1.2:
 
 - CO2 calibration: two values in a row below 420 ppm from a calibrated module give its new fresh air level at once. Entered values start at 420 ppm.

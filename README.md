@@ -41,14 +41,14 @@ Signs in the list:
 
 - `O` outdoor, `I` indoor, `W` wind, `B` base, `M` module without a full reading
   yet, `?` unknown frame.
-- Small clock: the reading is more than 10 minutes old.
+- Small clock: the value is more than 15 minutes old, also on the detail page.
 - Small circle: a frame has just arrived. Radio symbol: a long one, such as a
   full reading.
 - Battery and wireless symbol: battery level and how well the module probably
   hears its base station, as sent by the module. The levels follow Netatmo's limits.
 
 Devices are grouped by station, and several stations can be in range. Devices not heard
-for 5 minutes move below the active ones. Frames with impossible values are ignored.
+for 15 minutes move below the active ones. Frames with impossible values are ignored.
 
 ### Locate module
 
@@ -94,14 +94,14 @@ and press OK. The list of up to 32 IDs is kept in
 It depends on the screen of the list. The nearest device is the one with the strongest
 signal at the Flipper in the last minute.
 
-- **Temperatures**: the temperature from the nearest outdoor module, or else from the
-  nearest other one.
+- **Temperatures**: the average temperature of all outdoor modules, or without any that of
+  the indoor modules.
 - **CO2 overview**: the highest CO2 level of all calibrated modules, above 800 ppm with the
   name or ID of the module.
 - **Locate module**: all values of the nearest module. For a base station, the
-  number and types of its modules, the outdoor temperature, and below them the average
+  number and types of its modules, the average outdoor temperature, and below them the average
   temperature and CO2 level (calibrated modules only) of the indoor modules. Rain is not
-  shown, as its format is unknown.
+  shown, as its format is unknown. Modules of other stations do not count here.
   The screensaver does not start while two devices are about equally near.
 - **Module status**: battery of the nearest module and its link to the base station. For a
   base station, a plug and the number of its modules.

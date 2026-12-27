@@ -50,8 +50,7 @@
 #define CO2_ALERT_DEFAULT 1600
 
 #define SENSOR_MAX    24 /* a few stations with their modules */
-#define STALE_MS      (10 * 60 * 1000)
-#define SILENT_MS     (5 * 60 * 1000) /* below the active devices from then on */
+#define RECENT_MS     (15 * 60 * 1000) /* older values and devices not heard since are marked */
 #define NEAR_MS       60000 /* an older signal does not tell how near a device is */
 #define NEARER_DB     6 /* a smaller difference between two devices means little */
 #define REFRESH_MS    500
@@ -326,6 +325,7 @@ const char* radio_rate_name(const App* app); /* e.g. "100.8k" */
 
 /* --- app_sensors.c --- */
 
+bool is_recent(uint32_t tick);
 uint32_t sensor_age(const Sensor* sensor);
 Sensor* sensor_find(App* app, uint32_t id);
 typedef bool (*SensorFilter)(const App* app, const Sensor* sensor);
