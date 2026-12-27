@@ -1,7 +1,7 @@
 /* History report and trend screens, with the thread that reads the CSV files. */
 #include "app.h"
 
-#define HISTORY_FILES_MAX 1500
+#define REPORT_DAYS 366 /* including today */
 
 static void report_line(const char* line, void* context) {
     App* app = context;
@@ -11,19 +11,34 @@ static void report_line(const char* line, void* context) {
     netatmo_report_add(app->report, &record);
 }
 
+/* day: since 2000-01-01, as in netatmo_time() */
+static void csv_path_of_day(uint32_t day, char* out, size_t size) {
+    char date[20];
+    netatmo_time_format(day * SECONDS_PER_DAY, date, sizeof(date));
+    snprintf(out, size, APP_DATA_PATH("%.10s.csv"), date);
+}
+
 static void history_report(App* app) {
-    /* Memory is short here, so only as much as needed; a new file may come meanwhile. */
-    uint32_t max = MIN(prune_csv(PRUNE_ALL, false) + 1, (uint32_t)HISTORY_FILES_MAX);
-    uint32_t* dates = malloc(max * sizeof(uint32_t));
+    DateTime now;
+    furi_hal_rtc_get_datetime(&now);
+    uint32_t today = netatmo_time(now.year, now.month, now.day, 0, 0, 0) / SECONDS_PER_DAY;
+    /* One bit for each day with a file, by its age: takes little memory. */
+    uint8_t days[(REPORT_DAYS + 7) / 8] = {0};
     uint16_t count = 0;
     Storage* storage = furi_record_open(RECORD_STORAGE);
     File* dir = storage_file_alloc(storage);
     if(storage_dir_open(dir, STORAGE_APP_DATA_PATH_PREFIX)) {
         FileInfo info;
         char name[32];
-        while(count < max && storage_dir_read(dir, &info, name, sizeof(name))) {
+        while(storage_dir_read(dir, &info, name, sizeof(name))) {
             uint32_t date = netatmo_csv_date(name);
-            if(date && !file_info_is_dir(&info)) dates[count++] = date;
+            if(!date || file_info_is_dir(&info)) continue;
+            uint32_t day = netatmo_time(date / 10000, date / 100 % 100, date % 100, 0, 0, 0) /
+                           SECONDS_PER_DAY;
+            uint32_t age = today - day; /* huge for a day in the future */
+            if(age >= REPORT_DAYS || (days[age / 8] & (1 << age % 8))) continue;
+            days[age / 8] |= 1 << age % 8;
+            count++;
         }
     }
     storage_dir_close(dir);
@@ -31,18 +46,13 @@ static void history_report(App* app) {
     furi_record_close(RECORD_STORAGE);
 
     app->report_files = count;
-    for(uint16_t i = 0; i < count && !app->history_cancel; ++i) {
-        DateTime day = {
-            .year = dates[i] / 10000,
-            .month = dates[i] / 100 % 100,
-            .day = dates[i] % 100,
-        };
+    for(uint16_t age = REPORT_DAYS; age-- > 0 && !app->history_cancel;) {
+        if(!(days[age / 8] & (1 << age % 8))) continue;
         char path[48];
-        csv_path(&day, path, sizeof(path));
+        csv_path_of_day(today - age, path, sizeof(path));
         csv_feed(app, path, 0, &app->history_cancel, report_line, app);
-        app->report_files_done = i + 1;
+        app->report_files_done++;
     }
-    free(dates);
     netatmo_report_finish(app->report);
     netatmo_report_overview(app->report, &app->report_overview);
     if(app->history_cancel) return;
@@ -64,10 +74,8 @@ static void history_trend(App* app) {
     uint32_t start = app->trend_new->start;
     uint32_t end = start + app->trend_new->span - 1;
     for(uint32_t day = start / SECONDS_PER_DAY; day <= end / SECONDS_PER_DAY; ++day) {
-        char date[20];
         char path[48];
-        netatmo_time_format(day * SECONDS_PER_DAY, date, sizeof(date));
-        snprintf(path, sizeof(path), APP_DATA_PATH("%.10s.csv"), date);
+        csv_path_of_day(day, path, sizeof(path));
         csv_feed(app, path, start, &app->history_cancel, trend_line, app);
     }
     if(app->history_cancel) return;
