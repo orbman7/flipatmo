@@ -580,13 +580,21 @@ int main(void) {
     printf("ghost frames in 10 min of noise: %d\n", ghosts.count);
     assert(ghosts.count <= 1);
 
+    /* Battery: the first three as shown by another Netatmo app */
+    assert(netatmo_battery_percent(5310) == 62);
+    assert(netatmo_battery_percent(5522) == 73);
+    assert(netatmo_battery_percent(5082) == 49);
+    assert(netatmo_battery_percent(3900) == 0);
+    assert(netatmo_battery_percent(4200) == 0);
+    assert(netatmo_battery_percent(6000) == 100);
+    assert(netatmo_battery_percent(6830) == 100);
+
     /* Levels for the icons */
-    assert(netatmo_battery_level(NetatmoKindIndoor, 4559) == 0);
-    assert(netatmo_battery_level(NetatmoKindIndoor, 4920) == 2);
-    assert(netatmo_battery_level(NetatmoKindIndoor, 5639) == 3);
-    assert(netatmo_battery_level(NetatmoKindIndoor, 6500) == 4);
-    assert(netatmo_battery_level(NetatmoKindOutdoor, 5000) == 3);
-    assert(netatmo_battery_level(NetatmoKindWind, 4769) == 1);
+    assert(netatmo_battery_level(4500) == 0);
+    assert(netatmo_battery_level(4920) == 2);
+    assert(netatmo_battery_level(5600) == 3);
+    assert(netatmo_battery_level(5640) == 4);
+    assert(netatmo_battery_level(6500) == 4);
     assert(netatmo_link_level(NETATMO_NO_SIGNAL) == 0);
     assert(netatmo_link_level(-90) == 1);
     assert(netatmo_link_level(-89) == 2);

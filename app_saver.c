@@ -445,7 +445,7 @@ static void draw_base_state(Canvas* canvas, const NetatmoReading* base) {
 /* Battery with four bars, and the link to the base station with three */
 static void draw_module(Canvas* canvas, const NetatmoReading* data) {
     char text[16];
-    uint8_t level = netatmo_battery_level(data->kind, data->battery_mv);
+    uint8_t level = netatmo_battery_level(data->battery_mv);
     canvas_draw_rframe(canvas, 1, 2, 58, 31, 3);
     canvas_draw_rframe(canvas, 2, 3, 56, 29, 2);
     canvas_draw_box(canvas, 59, 11, 4, 13);

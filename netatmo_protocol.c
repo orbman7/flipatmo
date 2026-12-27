@@ -289,20 +289,20 @@ bool netatmo_csv_row(
     return length > 0 && (size_t)length < size;
 }
 
-/* Limits published for the Netatmo cloud API's battery_vp and rf_status values. */
-uint8_t netatmo_battery_level(NetatmoKind kind, uint16_t battery_mv) {
-    static const uint16_t indoor[] = {4560, 4920, 5280, 5640};
-    static const uint16_t wind[] = {4360, 4770, 5180, 5590};
-    static const uint16_t other[] = {4000, 4500, 5000, 5500};
-    const uint16_t* limits = kind == NetatmoKindIndoor ? indoor :
-                             kind == NetatmoKindWind   ? wind :
-                                                         other;
-    uint8_t level = 0;
-    while(level < NETATMO_BATTERY_FULL && battery_mv >= limits[level])
-        level++;
-    return level;
+/* 4.2 V is empty and 6.0 V full: this gives the same percentages as another Netatmo app for
+ * two indoor modules and an outdoor one.  Not checked with a wind gauge. */
+uint8_t netatmo_battery_percent(uint16_t battery_mv) {
+    if(battery_mv <= 4200) return 0;
+    if(battery_mv >= 6000) return 100;
+    return (uint8_t)((battery_mv - 4200 + 9) / 18);
 }
 
+uint8_t netatmo_battery_level(uint16_t battery_mv) {
+    uint8_t level = netatmo_battery_percent(battery_mv) / 20;
+    return level < NETATMO_BATTERY_FULL ? level : NETATMO_BATTERY_FULL;
+}
+
+/* Limits published for the Netatmo cloud API's rf_status values */
 uint8_t netatmo_link_level(int link_db) {
     if(link_db <= NETATMO_NO_SIGNAL) return 0;
     if(link_db <= -90) return 1;

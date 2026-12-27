@@ -45,7 +45,8 @@ Signs in the list:
 - Small circle: a frame has just arrived. Radio symbol: a long one, such as a
   full reading.
 - Battery and wireless symbol: battery level and how well the module probably
-  hears its base station, as sent by the module. The levels follow Netatmo's limits.
+  hears its base station, as sent by the module. The detail page
+  shows the battery in percent: 4.2 V is 0%, 6.0 V is 100%.
 
 Devices are grouped by station, and several stations can be in range. Devices not heard
 for 15 minutes move below the active ones. Frames with impossible values are ignored.

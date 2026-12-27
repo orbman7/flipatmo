@@ -3,6 +3,7 @@ Unreleased:
 - Screensaver: the first screen shows the average temperature of all outdoor modules, or without any that of the indoor modules.
 - Screensaver: for a base station, only values of its own modules are shown, also as the CO2 alert.
 - Values are marked as old, and silent devices move down the list, after 15 minutes. The detail page shows the clock as well.
+- The detail page shows the battery in percent instead of volts, and the bars follow the same scale for all modules.
 
 v1.2:
 

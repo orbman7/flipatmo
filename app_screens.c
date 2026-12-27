@@ -192,7 +192,7 @@ static void draw_link(Canvas* canvas, uint8_t x, uint8_t y, uint8_t level) {
 
 static void draw_module_state(Canvas* canvas, const NetatmoReading* data, uint8_t text_y) {
     if(data->fields & NetatmoFieldBattery) {
-        draw_battery(canvas, 88, text_y - 7, netatmo_battery_level(data->kind, data->battery_mv));
+        draw_battery(canvas, 88, text_y - 7, netatmo_battery_level(data->battery_mv));
     }
     if(data->fields & NetatmoFieldLink) {
         draw_link(canvas, 109, text_y - 7, netatmo_link_level(data->link_db));
@@ -691,14 +691,9 @@ void draw_detail(Canvas* canvas, void* context) {
     /* What the module sends about itself: battery and its link to the base.  Raw
      * bytes can fill the line above, so the link goes one line lower then. */
     if(data->fields & NetatmoFieldBattery) {
-        snprintf(
-            line,
-            sizeof(line),
-            "%u.%02uV",
-            data->battery_mv / 1000,
-            (data->battery_mv % 1000) / 10);
+        snprintf(line, sizeof(line), "%u%%", netatmo_battery_percent(data->battery_mv));
         canvas_draw_str(canvas, 2, 42, line);
-        draw_battery(canvas, 34, 35, netatmo_battery_level(data->kind, data->battery_mv));
+        draw_battery(canvas, 4 + strlen(line) * 6, 35, netatmo_battery_level(data->battery_mv));
     }
     if(data->fields & NetatmoFieldLink) {
         bool raw = data->kind == NetatmoKindOther;
