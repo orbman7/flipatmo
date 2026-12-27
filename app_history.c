@@ -12,14 +12,16 @@ static void report_line(const char* line, void* context) {
 }
 
 static void history_report(App* app) {
-    uint32_t* dates = malloc(HISTORY_FILES_MAX * sizeof(uint32_t));
+    /* Memory is short here, so only as much as needed; a new file may come meanwhile. */
+    uint32_t max = MIN(prune_csv(PRUNE_ALL, false) + 1, (uint32_t)HISTORY_FILES_MAX);
+    uint32_t* dates = malloc(max * sizeof(uint32_t));
     uint16_t count = 0;
     Storage* storage = furi_record_open(RECORD_STORAGE);
     File* dir = storage_file_alloc(storage);
     if(storage_dir_open(dir, STORAGE_APP_DATA_PATH_PREFIX)) {
         FileInfo info;
         char name[32];
-        while(count < HISTORY_FILES_MAX && storage_dir_read(dir, &info, name, sizeof(name))) {
+        while(count < max && storage_dir_read(dir, &info, name, sizeof(name))) {
             uint32_t date = netatmo_csv_date(name);
             if(date && !file_info_is_dir(&info)) dates[count++] = date;
         }

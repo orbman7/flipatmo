@@ -5,6 +5,7 @@ Unreleased:
 - Screensaver: for a base station, only values of its own modules are shown, also as the CO2 alert.
 - Values are marked as old, and silent devices move down the list, after 15 minutes. The detail page shows the clock as well.
 - The detail page shows the battery in percent instead of volts, and the bars follow the same scale for all modules.
+- The history report needs 6 KB less memory while it loads.
 
 v1.2:
 
