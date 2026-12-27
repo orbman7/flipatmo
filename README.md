@@ -182,7 +182,8 @@ Found by testing or inferred, so not certain:
 - **Bit rate**: sources give 97.6, 100 and 117.6 kbit/s. The test station works best
   at 100.8 kbit/s and 868.99 MHz. The app starts there and then tries the others.
 - **Indoor or outdoor**: both send the same frame. A battery below 3.5 V
-  means outdoor: two cells instead of four.
+  means outdoor: two cells instead of four. Older outdoor modules have four
+  cells, so the app probably shows them as indoor ones (untested).
 - **Base or module**: the first ID byte is `00` for a base and `01` for a module.
 - **CO2**: `ppm = (known_ppm + 2000) * exp(-0.0000451 * (raw - known_raw)) - 2000`.
   With a good reference point it is typically 25 to 45 ppm off Netatmo's values
