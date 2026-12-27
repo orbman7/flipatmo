@@ -1,4 +1,4 @@
-Unreleased:
+v1.2.2:
 
 - A rare frame of the indoor modules is now read as temperature and humidity instead of being saved as unknown. Its extra block, of unknown meaning, goes to the `raw` column of the CSV file.
 - The outdoor module shows the real voltage of its two cells, on the screensaver and in the CSV file. It was twice as high before. The percentage stays the same.
