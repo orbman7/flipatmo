@@ -198,12 +198,12 @@ uint32_t netatmo_csv_date(const char* name);
 
 const char* netatmo_kind_name(NetatmoKind kind);
 
-uint8_t netatmo_battery_percent(uint16_t battery_mv);
+uint8_t netatmo_battery_percent(const NetatmoReading* reading);
 
 /* For icons: 0 (nearly empty) to 4, and 0 (no signal) to 3 */
 #define NETATMO_BATTERY_FULL 4
 #define NETATMO_LINK_FULL    3
-uint8_t netatmo_battery_level(uint16_t battery_mv);
+uint8_t netatmo_battery_level(const NetatmoReading* reading);
 uint8_t netatmo_link_level(int link_db);
 
 /* --- Bit stream decoder ------------------------------------------------- */

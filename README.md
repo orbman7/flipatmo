@@ -46,7 +46,8 @@ Signs in the list:
   full reading.
 - Battery and wireless symbol: battery level and how well the module probably
   hears its base station, as sent by the module. The detail page
-  shows the battery in percent: 4.2 V is 0%, 6.0 V is 100%.
+  shows the battery in percent: 4.2 V is 0%, 6.0 V is 100%, and half of that for the
+  outdoor module, which has two cells instead of four.
 
 Devices are grouped by station, and several stations can be in range. Devices not heard
 for 15 minutes move below the active ones. Frames with impossible values are ignored.
@@ -167,10 +168,10 @@ numbers are little-endian.
 | --- | --- | --- |
 | all | | 1-4 ID, 5 status, 6 link signal (signed dB, `0x88` = none) |
 | module status | `06` | nothing else |
-| outdoor, indoor | `19` | 7-8 battery (2 mV outdoor, 1 mV indoor), 17 firmware, 22-23 temperature (signed, 0.1 °C), 25 humidity % |
+| outdoor, indoor | `19` | 7-8 battery (mV), 17 firmware, 22-23 temperature (signed, 0.1 °C), 25 humidity % |
 | indoor with CO2 | `1E` | as above, 27-30 raw CO2 |
 | indoor, rare | `24` | as `19`, then block `11` with 10 bytes of unknown meaning that never change |
-| wind | `31` | 7-8 battery (1 mV), 17 firmware, 25-28 two 315° components, 29-32 two 45° components (signed, 0.1 km/h) |
+| wind | `31` | 7-8 battery (mV), 17 firmware, 25-28 two 315° components, 29-32 two 45° components (signed, 0.1 km/h) |
 | base request | `08` | 1-4 base ID, then pairs of module number and a value of unknown meaning |
 
 Found by testing or inferred, so not certain:
@@ -180,8 +181,8 @@ Found by testing or inferred, so not certain:
   [issue 3649](https://github.com/merbanan/rtl_433/issues/3649) shows `8E4B`.
 - **Bit rate**: sources give 97.6, 100 and 117.6 kbit/s. The test station works best
   at 100.8 kbit/s and 868.99 MHz. The app starts there and then tries the others.
-- **Indoor or outdoor**: both send the same frame. A raw battery value below 3500
-  means outdoor.
+- **Indoor or outdoor**: both send the same frame. A battery below 3.5 V
+  means outdoor: two cells instead of four.
 - **Base or module**: the first ID byte is `00` for a base and `01` for a module.
 - **CO2**: `ppm = (known_ppm + 2000) * exp(-0.0000451 * (raw - known_raw)) - 2000`.
   With a good reference point it is typically 25 to 45 ppm off Netatmo's values

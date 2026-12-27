@@ -68,28 +68,28 @@ float netatmo_fahrenheit(float celsius) {
     return (value > -0.05f && value < 0.0f) ? 0.0f : value;
 }
 
+/* The outdoor module has two battery cells, all others four: its voltage counts twice,
+ * so that the same limits fit all. */
+static uint16_t battery_four_cells(const NetatmoReading* reading) {
+    return reading->kind == NetatmoKindOutdoor ? reading->battery_mv * 2 : reading->battery_mv;
+}
+
 /* Noise passes the 16-bit CRC now and then.  These limits are far outside what
- * four batteries can deliver, so they only stop frames that cannot be real. */
-static bool battery_plausible(uint16_t mv) {
+ * the batteries can deliver, so they only stop frames that cannot be real. */
+static bool battery_plausible(const NetatmoReading* reading) {
+    uint16_t mv = battery_four_cells(reading);
     return mv >= 2500 && mv <= 8000;
 }
 
 /* Returns false if a value is impossible, as in all decoders below. */
 static bool decode_temp_hum(const uint8_t* b, NetatmoReading* out) {
     /*
-     * Outdoor and indoor modules share this frame, but the outdoor module
-     * sends its battery voltage in units of 2 mV and the indoor one in 1 mV.
-     * With four AAA cells (3.5 to 7 V) the raw ranges do not overlap, which
-     * is the only known way to tell the two apart.
+     * Outdoor and indoor modules share this frame, but the outdoor module has
+     * two AAA cells and the indoor one four.  Their voltages do not overlap
+     * (below and above 3.5 V), which is the only known way to tell the two apart.
      */
-    uint16_t battery_raw = (uint16_t)(b[7] | (b[8] << 8));
-    if(battery_raw < 3500) {
-        out->kind = NetatmoKindOutdoor;
-        out->battery_mv = (uint16_t)(battery_raw * 2);
-    } else {
-        out->kind = NetatmoKindIndoor;
-        out->battery_mv = battery_raw;
-    }
+    out->battery_mv = (uint16_t)(b[7] | (b[8] << 8));
+    out->kind = out->battery_mv < 3500 ? NetatmoKindOutdoor : NetatmoKindIndoor;
     out->firmware = b[17];
     out->fields |= NetatmoFieldBattery | NetatmoFieldFirmware;
 
@@ -187,14 +187,12 @@ bool netatmo_decode_frame(const uint8_t* b, size_t size, NetatmoReading* out) {
     }
     /* A received signal is always below 0 dB. */
     if((out->fields & NetatmoFieldLink) && out->link_db > 0) return false;
-    if((out->fields & NetatmoFieldBattery) && !battery_plausible(out->battery_mv)) return false;
+    if((out->fields & NetatmoFieldBattery) && !battery_plausible(out)) return false;
     return true;
 }
 
 void netatmo_as_indoor(NetatmoReading* reading) {
-    if(reading->kind != NetatmoKindOutdoor) return;
-    reading->kind = NetatmoKindIndoor;
-    reading->battery_mv /= 2; /* see decode_temp_hum() */
+    if(reading->kind == NetatmoKindOutdoor) reading->kind = NetatmoKindIndoor;
 }
 
 uint8_t netatmo_list_position(
@@ -298,16 +296,17 @@ bool netatmo_csv_row(
     return length > 0 && (size_t)length < size;
 }
 
-/* 4.2 V is empty and 6.0 V full: this gives the same percentages as another Netatmo app for
- * two indoor modules and an outdoor one.  Not checked with a wind gauge. */
-uint8_t netatmo_battery_percent(uint16_t battery_mv) {
+/* Four cells are empty at 4.2 V and full at 6.0 V: this gives the same percentages as another
+ * Netatmo app for two indoor modules and an outdoor one.  Not checked with a wind gauge. */
+uint8_t netatmo_battery_percent(const NetatmoReading* reading) {
+    uint16_t battery_mv = battery_four_cells(reading);
     if(battery_mv <= 4200) return 0;
     if(battery_mv >= 6000) return 100;
     return (uint8_t)((battery_mv - 4200 + 9) / 18);
 }
 
-uint8_t netatmo_battery_level(uint16_t battery_mv) {
-    uint8_t level = netatmo_battery_percent(battery_mv) / 20;
+uint8_t netatmo_battery_level(const NetatmoReading* reading) {
+    uint8_t level = netatmo_battery_percent(reading) / 20;
     return level < NETATMO_BATTERY_FULL ? level : NETATMO_BATTERY_FULL;
 }
 

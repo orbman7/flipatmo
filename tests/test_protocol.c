@@ -138,6 +138,14 @@ static void test_impossible_values(const uint8_t* co2, size_t co2_size) {
     assert(decode_with(status, sizeof(status), 6, NETATMO_NO_SIGNAL, false));
 }
 
+static uint8_t battery_percent(NetatmoKind kind, uint16_t mv) {
+    return netatmo_battery_percent(&(NetatmoReading){.kind = kind, .battery_mv = mv});
+}
+
+static uint8_t battery_level(NetatmoKind kind, uint16_t mv) {
+    return netatmo_battery_level(&(NetatmoReading){.kind = kind, .battery_mv = mv});
+}
+
 static void test_fahrenheit(void) {
     assert(fabsf(netatmo_fahrenheit(0.0f) - 32.0f) < 0.01f);
     assert(fabsf(netatmo_fahrenheit(-40.0f) + 40.0f) < 0.01f);
@@ -155,7 +163,7 @@ int main(void) {
     assert(netatmo_decode_frame(outdoor, sizeof(outdoor), &r));
     assert(r.kind == NetatmoKindOutdoor && r.id == 0x015a9102);
     assert(fabsf(r.temp_c - 11.8f) < 0.01f && r.humidity == 88);
-    assert(r.battery_mv == 6830 && r.link_db == -83 && r.firmware == 53);
+    assert(r.battery_mv == 3415 && r.link_db == -83 && r.firmware == 53);
 
     /* Negative temperature: -5.3 C = 0xFFCB. */
     uint8_t cold[sizeof(outdoor)];
@@ -169,7 +177,7 @@ int main(void) {
     assert(fabsf(r.temp_c + 5.3f) < 0.01f);
 
     /* Indoor module received by the app (ID altered, CRC recomputed): same
-     * layout, battery in 1 mV units.  Values confirmed by the owner. */
+     * layout, four battery cells instead of two.  Values confirmed by the owner. */
     uint8_t indoor[28] = {0x19, 0x01, 0x12, 0x34, 0x03, 0x7d, 0xb7, 0xa2, 0x15};
     indoor[17] = 0x35;
     indoor[22] = 0xce;
@@ -348,7 +356,7 @@ int main(void) {
         assert(netatmo_csv_date(other[i]) == 0);
     assert(netatmo_decode_frame(cold, sizeof(cold), &r));
     assert(netatmo_csv_row(&r, "t", 0, -90, row, sizeof(row)));
-    assert(!strcmp(row, "t,015A9102,Outdoor,-5.3,88,,,,,6830,-83,-90,\n"));
+    assert(!strcmp(row, "t,015A9102,Outdoor,-5.3,88,,,,,3415,-83,-90,\n"));
     assert(netatmo_decode_frame(wind, sizeof(wind), &r));
     assert(netatmo_csv_row(&r, "t", 0, -90, row, sizeof(row)));
     assert(!strcmp(row, "t,015A9103,Wind,,,,,3.2,236,6166,-65,-90,\n"));
@@ -394,7 +402,7 @@ int main(void) {
     }
 
     /* An indoor module with nearly empty batteries */
-    r = (NetatmoReading){.kind = NetatmoKindOutdoor, .battery_mv = 6800};
+    r = (NetatmoReading){.kind = NetatmoKindOutdoor, .battery_mv = 3400};
     netatmo_as_indoor(&r);
     assert(r.kind == NetatmoKindIndoor && r.battery_mv == 3400);
     netatmo_as_indoor(&r);
@@ -604,20 +612,24 @@ int main(void) {
     assert(ghosts.count <= 1);
 
     /* Battery: the first three as shown by another Netatmo app */
-    assert(netatmo_battery_percent(5310) == 62);
-    assert(netatmo_battery_percent(5522) == 73);
-    assert(netatmo_battery_percent(5082) == 49);
-    assert(netatmo_battery_percent(3900) == 0);
-    assert(netatmo_battery_percent(4200) == 0);
-    assert(netatmo_battery_percent(6000) == 100);
-    assert(netatmo_battery_percent(6830) == 100);
+    /* the outdoor module has two cells */
+    assert(battery_percent(NetatmoKindOutdoor, 2655) == 62);
+    assert(battery_percent(NetatmoKindOutdoor, 2100) == 0);
+    assert(battery_percent(NetatmoKindOutdoor, 3000) == 100);
+    assert(battery_level(NetatmoKindOutdoor, 2655) == 3);
+    assert(battery_percent(NetatmoKindIndoor, 5522) == 73);
+    assert(battery_percent(NetatmoKindIndoor, 5082) == 49);
+    assert(battery_percent(NetatmoKindIndoor, 3900) == 0);
+    assert(battery_percent(NetatmoKindIndoor, 4200) == 0);
+    assert(battery_percent(NetatmoKindIndoor, 6000) == 100);
+    assert(battery_percent(NetatmoKindIndoor, 6830) == 100);
 
     /* Levels for the icons */
-    assert(netatmo_battery_level(4500) == 0);
-    assert(netatmo_battery_level(4920) == 2);
-    assert(netatmo_battery_level(5600) == 3);
-    assert(netatmo_battery_level(5640) == 4);
-    assert(netatmo_battery_level(6500) == 4);
+    assert(battery_level(NetatmoKindIndoor, 4500) == 0);
+    assert(battery_level(NetatmoKindIndoor, 4920) == 2);
+    assert(battery_level(NetatmoKindIndoor, 5600) == 3);
+    assert(battery_level(NetatmoKindIndoor, 5640) == 4);
+    assert(battery_level(NetatmoKindIndoor, 6500) == 4);
     assert(netatmo_link_level(NETATMO_NO_SIGNAL) == 0);
     assert(netatmo_link_level(-90) == 1);
     assert(netatmo_link_level(-89) == 2);
