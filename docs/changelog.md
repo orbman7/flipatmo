@@ -1,3 +1,7 @@
+Unreleased:
+
+- A rare frame of the indoor modules is now read as temperature and humidity instead of being saved as unknown. Its extra block, of unknown meaning, goes to the `raw` column of the CSV file.
+
 v1.2.1:
 
 - Screensaver: also on the detail page, always for the device shown there.

@@ -24,6 +24,7 @@
 #define NETATMO_LEN_STATUS   0x06
 #define NETATMO_LEN_TEMP_HUM 0x19
 #define NETATMO_LEN_CO2      0x1e /* temp/hum frame plus raw CO2 signal */
+#define NETATMO_LEN_CONST    0x24 /* temp/hum frame plus constants of the module; rare */
 #define NETATMO_LEN_CO2_EXT  0x29 /* same, plus a second channel; very rare */
 #define NETATMO_LEN_WIND     0x31
 
@@ -179,7 +180,7 @@ uint8_t netatmo_list_position(
 
 /*
  * One CSV line for a received frame.  Values the frame does not contain stay
- * empty; the last one has the raw bytes of an undocumented frame, or the numbers of
+ * empty; the last one has the raw bytes of an undocumented frame or block, or the numbers of
  * the modules that a base station polls.  co2_ppm is 0
  * for a module without calibration.  Returns false if the line does not fit.
  */

@@ -154,6 +154,10 @@ bool netatmo_decode_frame(const uint8_t* b, size_t size, NetatmoReading* out) {
         out->fields |= NetatmoFieldLink;
     }
 
+    /* Its extra block never changes, so only temperature and humidity are read.
+     * Any other frame of this length is unknown. */
+    if(len == NETATMO_LEN_CONST && b[26] == 0x11) len = NETATMO_LEN_TEMP_HUM;
+
     switch(len) {
     case NETATMO_LEN_STATUS:
         out->kind = NetatmoKindModule;
@@ -260,6 +264,11 @@ bool netatmo_csv_row(
     if(reading->kind == NetatmoKindOther) {
         for(uint8_t i = 0; i < reading->raw_size && i < NETATMO_FRAME_MAX; ++i) {
             snprintf(&raw[i * 2], 3, "%02X", reading->raw[i]);
+        }
+    } else if(reading->raw[0] == NETATMO_LEN_CONST) {
+        /* only the block of unknown meaning, without the CRC */
+        for(uint8_t i = 26; i <= NETATMO_LEN_CONST; ++i) {
+            snprintf(&raw[(i - 26) * 2], 3, "%02X", reading->raw[i]);
         }
     }
     if(reading->kind == NetatmoKindBase) {
@@ -620,7 +629,7 @@ void netatmo_stream_feed(
                 bool valid = netatmo_decode_frame(slot->data, slot->size, &reading);
                 if(!valid && stream->learned_sync && slot->sync == stream->learned_sync &&
                    (slot->data[0] == NETATMO_LEN_TEMP_HUM || slot->data[0] == NETATMO_LEN_CO2 ||
-                    slot->data[0] == NETATMO_LEN_CO2_EXT)) {
+                    slot->data[0] == NETATMO_LEN_CONST || slot->data[0] == NETATMO_LEN_CO2_EXT)) {
                     valid = repair_lost_zero(slot->data, slot->size, &reading) &&
                             !netatmo_is_blocked(stream->blocked, stream->blocked_max, reading.id);
                 }

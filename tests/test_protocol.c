@@ -201,6 +201,29 @@ int main(void) {
 
     test_impossible_values(co2, sizeof(co2));
 
+    /* Same with block 0x11 instead of the CO2 signal; made-up values there. */
+    uint8_t constants[39] = {0x24};
+    memcpy(&constants[1], &co2[1], 25);
+    constants[26] = 0x11;
+    for(uint8_t i = 27; i < 37; ++i)
+        constants[i] = i;
+    crc = netatmo_crc16(constants, 37);
+    constants[37] = (uint8_t)(crc >> 8);
+    constants[38] = (uint8_t)crc;
+    assert(netatmo_decode_frame(constants, sizeof(constants), &r));
+    assert(r.kind == NetatmoKindIndoor && !(r.fields & NetatmoFieldCo2));
+    assert(fabsf(r.temp_c - 19.0f) < 0.01f && r.humidity == 53 && r.battery_mv == 5087);
+    char line[256];
+    assert(netatmo_csv_row(&r, "t", 0, -90, line, sizeof(line)));
+    assert(!strcmp(line, "t,01123404,Indoor,19.0,53,,,,,5087,-70,-90,111B1C1D1E1F2021222324\n"));
+    /* Another block there: not a known frame. */
+    constants[26] = 0x12;
+    crc = netatmo_crc16(constants, 37);
+    constants[37] = (uint8_t)(crc >> 8);
+    constants[38] = (uint8_t)crc;
+    assert(netatmo_decode_frame(constants, sizeof(constants), &r));
+    assert(r.kind == NetatmoKindOther && !r.fields);
+
     /* Raw CO2 signal against what the Netatmo app showed for that moment.
      * The last 10 were received after the formula had been fitted. */
     static const struct {

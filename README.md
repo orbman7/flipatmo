@@ -169,6 +169,7 @@ numbers are little-endian.
 | module status | `06` | nothing else |
 | outdoor, indoor | `19` | 7-8 battery (2 mV outdoor, 1 mV indoor), 17 firmware, 22-23 temperature (signed, 0.1 °C), 25 humidity % |
 | indoor with CO2 | `1E` | as above, 27-30 raw CO2 |
+| indoor, rare | `24` | as `19`, then block `11` with 10 bytes of unknown meaning that never change |
 | wind | `31` | 7-8 battery (1 mV), 17 firmware, 25-28 two 315° components, 29-32 two 45° components (signed, 0.1 km/h) |
 | base request | `08` | 1-4 base ID, then pairs of module number and a value of unknown meaning |
 
