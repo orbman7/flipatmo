@@ -1,5 +1,5 @@
-/* Screensaver: shows the main value of the current list screen in large digits or icons
- * when no key was pressed for a while. */
+/* Screensaver: shows the main value of the current list screen, or the device of the detail
+ * page, in large digits or icons when no key was pressed for a while. */
 #include "app.h"
 
 /* A CO2 level above this comes with the name of its module. */
@@ -10,10 +10,15 @@
 
 /* --- What to show ------------------------------------------------------- */
 
-/* Whether a device has something recent to show on the screens for the nearest one */
+/* The detail page has the same screensaver as the list screen to locate a module. */
+static ListReading saver_screen(const App* app) {
+    return app->detail_shown ? ListReadingSignal : app->list_reading;
+}
+
+/* Whether a device has something recent to show on the screens for a single one */
 static bool can_show(const App* app, const Sensor* sensor) {
     if(sensor->data.kind == NetatmoKindBase) return is_recent(sensor->last_seen);
-    uint8_t needed = app->list_reading == ListReadingModule ? NetatmoFieldBattery :
+    uint8_t needed = saver_screen(app) == ListReadingModule ? NetatmoFieldBattery :
                                                               NetatmoFieldTemp | NetatmoFieldWind;
     return (sensor->data.fields & needed) && is_recent(sensor->last_reading);
 }
@@ -29,6 +34,15 @@ static const Sensor* nearest(App* app) {
     app->saver_id = best ? best->data.id : 0;
     if(!usual_silent) app->saver_usual_id = app->saver_id;
     return best;
+}
+
+/* The device to show: that of the open detail page, or else the nearest one.  NULL if there
+ * is nothing recent.  The caller holds the mutex. */
+static const Sensor* shown_sensor(App* app) {
+    if(!app->detail_shown) return nearest(app);
+    if(app->selected >= app->sensor_count) return NULL;
+    const Sensor* sensor = &app->sensors[app->selected];
+    return can_show(app, sensor) ? sensor : NULL;
 }
 
 /* The base only sends the last byte of the IDs of its modules. */
@@ -478,13 +492,19 @@ static void saver_draw(Canvas* canvas, void* context) {
     canvas_set_color(canvas, ColorBlack);
 
     furi_mutex_acquire(app->mutex, FuriWaitForever);
-    const ListReading screen = app->list_reading;
+    const ListReading screen = saver_screen(app);
     /* Without a device, saver_update() is about to hide the screensaver. */
     const Sensor* sensor =
-        screen == ListReadingSignal || screen == ListReadingModule ? nearest(app) : NULL;
+        screen == ListReadingSignal || screen == ListReadingModule ? shown_sensor(app) : NULL;
     const NetatmoReading* base = sensor && sensor->data.kind == NetatmoKindBase ? &sensor->data :
                                                                                   NULL;
-    const Sensor* highest = highest_co2(app, screen == ListReadingSignal ? base : NULL);
+    const Sensor* highest = NULL;
+    if(app->detail_shown && !base) {
+        /* No alert of another module here */
+        if(sensor && recent_co2(sensor)) highest = sensor;
+    } else {
+        highest = highest_co2(app, screen == ListReadingSignal ? base : NULL);
+    }
     bool high = highest && co2_is_high(app, highest);
     if(screen == ListReadingCo2 || (high && furi_get_tick() / SAVER_ALERT_MS % 2)) {
         if(highest) draw_co2(canvas, app, highest);
@@ -529,26 +549,27 @@ static void input_seen(const void* message, void* context) {
 }
 
 /* Called regularly: shows the screensaver when it is time, and hides it.  It only starts
- * from the list, and only while there is something to show. */
+ * from the list or the detail page, and only while there is something to show. */
 void saver_update(App* app) {
     uint32_t last = app->last_input; /* first: it can change meanwhile */
     uint32_t idle = furi_get_tick() - last;
     uint32_t after = furi_ms_to_ticks(saver_seconds[app->saver_index] * 1000);
-    bool show = app->list_shown && after && idle >= after;
+    const ListReading screen = saver_screen(app);
+    bool show = (app->list_shown || app->detail_shown) && after && idle >= after;
     furi_mutex_acquire(app->mutex, FuriWaitForever);
     if(!show) {
         app->saver_id = 0; /* the next time it starts with the nearest device */
         app->saver_usual_id = 0;
-    } else if(app->list_reading == ListReadingCo2) {
+    } else if(screen == ListReadingCo2) {
         show = highest_co2(app, NULL) != NULL;
-    } else if(app->list_reading == ListReadingValue) {
+    } else if(screen == ListReadingValue) {
         const Averages values = averages(app, NULL);
         show = values.outdoor || values.indoor;
     } else {
-        const Sensor* sensor = nearest(app);
+        const Sensor* sensor = shown_sensor(app);
         show = sensor != NULL;
         /* Between two devices about as near, the list helps more to locate one. */
-        if(show && !app->saver_shown && app->list_reading == ListReadingSignal) {
+        if(show && !app->saver_shown && app->list_shown && screen == ListReadingSignal) {
             show = nearest_is_clear(app, sensor);
         }
     }

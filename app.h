@@ -194,6 +194,7 @@ typedef struct {
     uint8_t selected;
     bool picked; /* by the user, below the top of the list */
     bool list_shown;
+    bool detail_shown;
     uint8_t list_reading;
     uint32_t frames_total;
     uint32_t unconfirmed[SENSOR_MAX]; /* IDs received once, not listed yet */

@@ -142,6 +142,14 @@ static void list_exit(void* context) {
     ((App*)context)->list_shown = false;
 }
 
+static void detail_enter(void* context) {
+    ((App*)context)->detail_shown = true;
+}
+
+static void detail_exit(void* context) {
+    ((App*)context)->detail_shown = false;
+}
+
 static View* create_view(App* app, ViewDrawCallback draw, ViewInputCallback input) {
     View* view = view_alloc();
     view_set_context(view, app); /* input callbacks receive this */
@@ -190,6 +198,8 @@ static App* app_alloc(void) {
     view_dispatcher_add_view(app->dispatcher, ViewIdMain, app->view_main);
     view_dispatcher_set_tick_event_callback(
         app->dispatcher, tick_event_callback, furi_ms_to_ticks(250));
+    view_set_enter_callback(app->view_detail, detail_enter);
+    view_set_exit_callback(app->view_detail, detail_exit);
     view_dispatcher_add_view(app->dispatcher, ViewIdDetail, app->view_detail);
     view_dispatcher_add_view(app->dispatcher, ViewIdReport, app->view_report);
     view_dispatcher_add_view(app->dispatcher, ViewIdTrend, app->view_trend);

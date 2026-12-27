@@ -79,7 +79,7 @@ and press OK. The list of up to 32 IDs is kept in
 - **CO2 alert ppm**: CO2 values from this level on (default 1600) are highlighted.
 - **CO2 beep**: beeps for each received value at or above that level.
 - **Screensaver**: starts without a key press for 1 minute (or 30 s, 2 minutes, or `Off`) in the
-  list; any key ends it. See [Screensaver](#screensaver).
+  list or on the detail page; any key ends it. See [Screensaver](#screensaver).
 - **Hide bases**: ignores base stations, so they are neither shown nor saved. Off by default.
 - **Blocked**: [blocked devices](#block-a-device); OK unblocks the shown one.
 - **History report**: see [Trends and history](#trends-and-history).
@@ -92,7 +92,7 @@ and press OK. The list of up to 32 IDs is kept in
 
 ### Screensaver
 
-It depends on the screen of the list. The nearest device is the one with the strongest
+It depends on the screen. The nearest device is the one with the strongest
 signal at the Flipper in the last minute.
 
 - **Temperatures**: the average temperature of all outdoor modules, or without any that of
@@ -106,12 +106,13 @@ signal at the Flipper in the last minute.
   The screensaver does not start while two devices are about equally near.
 - **Module status**: battery of the nearest module and its link to the base station. For a
   base station, a plug and the number of its modules.
+- **Details**: as for *Locate module*, but always for the device of the detail page.
 
 A CO2 level from *CO2 alert ppm* on is shown white on black, on the other screens every few
 seconds in turn with their values.
 
 Values older than 15 minutes are never shown: another device takes the place until the
-usual one is heard again, and without any the list comes back.
+usual one is heard again, except for *Details*. Without any the screensaver ends.
 
 ### Saved readings
 
