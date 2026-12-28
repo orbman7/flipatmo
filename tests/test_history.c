@@ -311,6 +311,12 @@ int main(int argc, char** argv) {
         assert(netatmo_trend_target(&valve, 0, &r.value[0]) && r.value[0] == 180);
     }
 
+    /* A thermostat has only a target. */
+    assert(netatmo_record_parse(
+        "2026-12-28 12:00:00,01129104,Thermostat,,,,,,,4154,-80,-90,target 21.0 number 81 data 2E",
+        &r));
+    assert(r.metrics == 1 << NetatmoMetricTarget && r.value[NetatmoMetricTarget] == 210);
+
     /* A single record without values: noise, but not from a thermostat */
     {
         static NetatmoReport single;

@@ -45,7 +45,7 @@ typedef enum {
     NetatmoKindWind, /* NAModule2: ultrasonic anemometer */
     NetatmoKindBase, /* NAMain: polling request from the base station */
     NetatmoKindValve, /* NRV: radiator valve, experimental */
-    NetatmoKindThermostat, /* NATherm1, probably; only its battery is known */
+    NetatmoKindThermostat, /* NATherm1, probably; only its target and battery are known */
     NetatmoKindOther, /* valid CRC, undocumented payload (e.g. rain gauge) */
 } NetatmoKind;
 
@@ -256,7 +256,7 @@ uint32_t netatmo_poll_hash(const NetatmoReading* base);
 bool netatmo_poll_row_due(NetatmoPollRows* rows, uint32_t data, uint32_t time);
 
 /* The same for the frames of heating modules, but the first five are always saved,
- * and a valve at least every 5 minutes. */
+ * and one at least every 5 minutes. */
 bool netatmo_heating_row_due(NetatmoPollRows* rows, const NetatmoReading* reading, uint32_t time);
 
 /* Complete a frame of a valve with values that only come in its other frames */

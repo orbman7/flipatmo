@@ -12,7 +12,7 @@ An unofficial app that receives the modules of a **Netatmo Weather Station** on
 | Wind gauge | wind speed, direction, highest value received, battery, firmware |
 | Base station | its ID, the modules it polls, and whether it is a weather station or a heating system |
 | Radiator valve (experimental) | temperature of the room, target, demand for heat, opening, battery voltage |
-| Thermostat (experimental) | only its battery voltage |
+| Thermostat (experimental) | target temperature and battery voltage |
 | Others, e.g. rain gauge | raw bytes, as their format is unknown |
 
 The base station sends its own readings (temperature, CO2, noise, pressure) over
@@ -150,8 +150,8 @@ row, but only if they changed: the first five changes of each base, then at most
 then one every 5 minutes.
 
 Valves and thermostats send everything every 11 seconds. Of each one, the first five frames are saved, then only
-changes: at most one per minute for 5 minutes, then one every 5 minutes. A valve gets a row every 5 minutes also
-without a change, so that averages make sense. The temperature is that of the room.
+changes: at most one per minute for 5 minutes, then one every 5 minutes. A row is also saved every
+5 minutes without a change, so that averages make sense. The temperature is that of the room, only known for valves.
 The last column has the other values and the whole frame: `target 21.0 open 20 valve 24.0 demand 100 state 10
 number 87 data ...`; the meaning of `state` and `number` is unknown.
 

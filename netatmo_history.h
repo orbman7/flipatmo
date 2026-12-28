@@ -13,7 +13,7 @@ typedef enum {
     NetatmoMetricCo2, /* ppm */
     NetatmoMetricHumidity, /* % */
     NetatmoMetricWind, /* km/h */
-    NetatmoMetricTarget, /* of a valve, degrees C */
+    NetatmoMetricTarget, /* of a valve or thermostat, degrees C */
     NetatmoMetricOpen, /* how far a valve is open, % */
     NetatmoMetricCount,
 } NetatmoMetric;

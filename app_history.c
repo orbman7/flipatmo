@@ -530,9 +530,11 @@ void trend_close(App* app) {
     free(trends[1]);
 }
 
-/* The target of a valve is a line in the graph of the temperature. */
 static bool trend_graph(const NetatmoTrend* trend, uint8_t metric) {
-    return metric != NetatmoMetricTarget && trend->metrics[metric].stats.count;
+    /* The target is a line in the graph of the temperature, if there is one. */
+    if(metric == NetatmoMetricTarget && trend->metrics[NetatmoMetricTemp].stats.count)
+        return false;
+    return trend->metrics[metric].stats.count;
 }
 
 /* One value: the graph on the left, the numbers on the right */
@@ -634,7 +636,7 @@ static void draw_trend_metric(
 
     /* The latest value with a small unit; the low humidity graph is just high
      * enough for both lines. */
-    const char* unit = metric == NetatmoMetricTemp && fahrenheit ? "F" : units[metric];
+    const char* unit = is_temp(metric) && fahrenheit ? "F" : units[metric];
     uint8_t y = top + MIN(height, 15);
     canvas_draw_str_aligned(canvas, 127, y, AlignRight, AlignBottom, unit);
     uint8_t unit_width = canvas_string_width(canvas, unit);

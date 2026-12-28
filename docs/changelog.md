@@ -1,3 +1,8 @@
+Unreleased:
+
+- Experimental: the target temperature of thermostats is shown and saved, with trends and a page in the history report. Thermostats also get a row in the CSV file at least every 5 minutes.
+- The protocol document has new findings about heating systems. The number that a base sends to all its valves is not the real outdoor temperature.
+
 v1.3:
 
 - Experimental: radiator valves are decoded, with the temperature of the room, target, demand for heat, opening and battery. Thermostats are recognised, but only their battery is known. The CSV file gets their first five frames, then changes only, and of a valve at least one row every 5 minutes. Trends show the target as a dashed line and the opening in a low graph, and the history report has pages for both.

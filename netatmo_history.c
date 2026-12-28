@@ -178,7 +178,7 @@ bool netatmo_record_parse(const char* line, NetatmoRecord* record) {
         pos = parse_tenths(pos, &value, &found);
         if(i == 3 && pos && value < 0 && value > -2000) record->rssi = (int16_t)(value / 10);
     }
-    if(pos && record->kind == NetatmoKindValve) {
+    if(pos && (record->kind == NetatmoKindValve || record->kind == NetatmoKindThermostat)) {
         parse_named(record, pos, "target ", NetatmoMetricTarget);
         parse_named(record, pos, "open ", NetatmoMetricOpen);
     }
@@ -260,7 +260,7 @@ int32_t netatmo_stats_average(const NetatmoStats* stats) {
 
 static bool is_noise(const NetatmoReportModule* module) {
     /* A base station is only saved after a second frame, so it is real.  Noise does not
-     * look like a frame of a thermostat, which has no values here. */
+     * look like a frame of a thermostat, which has no values in older files. */
     if(module->records > 1 || module->kind == NetatmoKindBase ||
        module->kind == NetatmoKindThermostat) {
         return false;

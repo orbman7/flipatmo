@@ -250,12 +250,13 @@ static void test_heating(void) {
                                          2,    80, 2, 0x3a, 0x10, 27, 0,   0};
     assert(netatmo_decode_frame(frame, heating_frame(frame, thermostat, sizeof(thermostat)), &r));
     assert(r.kind == NetatmoKindThermostat && r.battery_mv == 4154 && r.valve.number == 81);
+    assert(r.valve.target == 130);
     assert(!(r.fields & NetatmoFieldTemp));
     assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, sizeof(row)));
-    assert(strstr(row, ",Thermostat,,,,,,,4154,-80,-90,number 81 data 2E0112"));
+    assert(strstr(row, ",Thermostat,,,,,,,4154,-80,-90,target 13.0 number 81 data 2E0112"));
     rows = (NetatmoPollRows){0};
-    for(uint32_t i = 0; i < 20; ++i)
-        assert(netatmo_heating_row_due(&rows, &r, 600000 * i) == (i < 5));
+    for(uint32_t i = 0; i < 20; ++i) /* once a minute */
+        assert(netatmo_heating_row_due(&rows, &r, 60000 * i) == (i < 5 || i % 5 == 4));
 
     /* Weather station or heating system */
     assert(netatmo_cycle_system(6409) == NetatmoSystemWeather);

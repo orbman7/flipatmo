@@ -155,7 +155,9 @@ static void
             format_tenths(data->valve.target, fahrenheit, target, sizeof(target));
             snprintf(out, size, "%s>%s%c", room, target, fahrenheit ? 'F' : 'C');
         } else if(data->kind == NetatmoKindThermostat) {
-            snprintf(out, size, "thermostat");
+            char target[10];
+            format_tenths(data->valve.target, fahrenheit, target, sizeof(target));
+            snprintf(out, size, "to %s%c", target, fahrenheit ? 'F' : 'C');
         } else if(data->kind == NetatmoKindBase && sensor->system == NetatmoSystemHeating) {
             snprintf(out, size, "%u heating", data->link_count);
         } else if(data->kind == NetatmoKindBase) {
@@ -811,8 +813,11 @@ void draw_detail(Canvas* canvas, void* context) {
         draw_valve(canvas, data, app->fahrenheit);
         break;
     case NetatmoKindThermostat:
-        canvas_draw_str(canvas, 2, 41, "Its temperatures");
-        canvas_draw_str(canvas, 2, 51, "are not known yet");
+        format_tenths(data->valve.target, app->fahrenheit, line, sizeof(line));
+        canvas_draw_str(canvas, 2, 41, "Target");
+        canvas_draw_str(canvas, 44, 41, line);
+        canvas_draw_str(canvas, 44 + strlen(line) * 6, 41, app->fahrenheit ? "F" : "C");
+        canvas_draw_str(canvas, 2, 51, "Room not known yet");
         break;
     case NetatmoKindBase:
         /* The base polls these modules; the value sent with each one is shown

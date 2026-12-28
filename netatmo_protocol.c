@@ -178,6 +178,7 @@ static bool decode_heating(const uint8_t* b, NetatmoReading* out) {
             room = le16(&d[17]);
         } else if(type == 0x0e && size == 16) {
             kind = NetatmoKindThermostat;
+            valve.target = le16(&d[1]); /* the same again in d[4] */
             valve.number = (uint16_t)le16(&d[14]);
         } else if(type == 0x29 && size == 13) {
             /* Motor: the open end, the closed end, and where it is */
@@ -195,9 +196,10 @@ static bool decode_heating(const uint8_t* b, NetatmoReading* out) {
 
     NetatmoReading check = {.kind = kind, .battery_mv = battery_mv};
     if(battery_mv && !battery_plausible(&check)) return false;
+    if(valve.target < 0 || valve.target > 400) return false;
     if(kind == NetatmoKindValve) {
-        if(room < -2000 || room > 6000 || valve.target < 0 || valve.target > 400 ||
-           valve.at_valve < -200 || valve.at_valve > 900 || valve.demand > 100) {
+        if(room < -2000 || room > 6000 || valve.at_valve < -200 || valve.at_valve > 900 ||
+           valve.demand > 100) {
             return false;
         }
         out->temp_c = room * 0.01f;
@@ -430,8 +432,8 @@ bool netatmo_heating_row_due(NetatmoPollRows* rows, const NetatmoReading* readin
         for(uint8_t i = 11; i < 11 + 16; ++i)
             hash = hash_add(hash, reading->raw[i]);
     }
-    /* Now and then a valve is saved without a change, so that averages of the rows make sense. */
-    bool steady = reading->kind == NetatmoKindValve && time - rows->last >= 5 * 60 * 1000;
+    /* Now and then a row is saved without a change, so that averages of the rows make sense. */
+    bool steady = time - rows->last >= 5 * 60 * 1000;
     if(rows->count < NETATMO_POLL_ROWS || steady) rows->data = ~hash; /* counts as a change */
     return netatmo_poll_row_due(rows, hash, time);
 }
@@ -543,8 +545,10 @@ bool netatmo_csv_row(
     }
     const NetatmoValve* valve = &reading->valve;
     size_t text = 0;
-    if(reading->kind == NetatmoKindValve) {
+    if(reading->kind == NetatmoKindValve || reading->kind == NetatmoKindThermostat) {
         text = snprintf(raw, sizeof(raw), "target %.1f ", (double)(valve->target * 0.1f));
+    }
+    if(reading->kind == NetatmoKindValve) {
         if(valve->open != NETATMO_OPEN_UNKNOWN) {
             text += snprintf(&raw[text], sizeof(raw) - text, "open %u ", valve->open);
         }
