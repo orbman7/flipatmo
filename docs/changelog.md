@@ -1,4 +1,4 @@
-Unreleased:
+v1.3:
 
 - Experimental: radiator valves are decoded, with the temperature of the room, target, demand for heat, opening and battery. Thermostats are recognised, but only their battery is known. The CSV file gets their first five frames, then changes only, and of a valve at least one row every 5 minutes. Trends show the target as a dashed line and the opening in a low graph, and the history report has pages for both.
 - Experimental: bases of heating systems are told apart from weather stations, also in the history report. Up to 20 modules of a base are read instead of 16.
