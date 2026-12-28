@@ -180,12 +180,23 @@ static void format_metric(
         (unsigned long)(value % 10));
 }
 
-/* The device on the left, and the text on the right.  Leaves FontSecondary.  The caller
- * holds the mutex. */
-static void draw_header(Canvas* canvas, const App* app, uint32_t id, const char* text) {
+/* The device on the left, its kind and the text on the right.  A long kind is shortened if
+ * the device would not fit.  Leaves FontSecondary.  The caller holds the mutex. */
+static void
+    draw_header(Canvas* canvas, const App* app, uint32_t id, NetatmoKind kind, const char* info) {
     char device[NETATMO_NAME_SIZE];
+    char text[32];
     format_device(app, id, device, sizeof(device));
+    canvas_set_font(canvas, FontPrimary);
+    const uint16_t needed = canvas_string_width(canvas, device);
     canvas_set_font(canvas, FontSecondary);
+    snprintf(text, sizeof(text), "%s %s", netatmo_kind_name(kind), info);
+    if(needed + canvas_string_width(canvas, text) > 120) {
+        const char* name = kind == NetatmoKindThermostat ? "Therm." :
+                           kind == NetatmoKindOther      ? "Unkn." :
+                                                           netatmo_kind_name(kind);
+        snprintf(text, sizeof(text), "%s %s", name, info);
+    }
     uint8_t width = 120 - canvas_string_width(canvas, text);
     canvas_set_font(canvas, FontPrimary);
     draw_fitted(canvas, 2, 10, width, device);
@@ -485,12 +496,11 @@ void draw_report(Canvas* canvas, void* context) {
         snprintf(
             line,
             sizeof(line),
-            "%s %u/%u%s",
-            netatmo_kind_name(module->kind),
+            "%u/%u%s",
             app->report_module,
             report->count,
             report->full ? "+" : "");
-        draw_header(canvas, app, module->id, line);
+        draw_header(canvas, app, module->id, module->kind, line);
         canvas_draw_line(canvas, 0, 13, 127, 13);
         if(page != ReportPageSummary) draw_report_dots(canvas, module, page);
         if(page == ReportPageSummary) {
@@ -741,8 +751,8 @@ void draw_trend(Canvas* canvas, void* context) {
         const NetatmoReading* data = &app->sensors[app->selected].data;
         uint8_t hours = trend_hours[app->trend_hours_index];
         char line[24];
-        snprintf(line, sizeof(line), "%s  %uh", netatmo_kind_name(data->kind), hours);
-        draw_header(canvas, app, data->id, line);
+        snprintf(line, sizeof(line), " %uh", hours);
+        draw_header(canvas, app, data->id, data->kind, line);
         canvas_draw_line(canvas, 0, 13, 127, 13);
 
         uint8_t count = 0;
