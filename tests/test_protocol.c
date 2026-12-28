@@ -196,6 +196,42 @@ static void test_long_polls(void) {
     assert(!strcmp(row + strlen(row) - 5, "2525\n"));
     assert(strlen(strstr(row, "data ")) == 6 + 2 * (sizeof(payload) - 2 * NETATMO_LINKS_MAX));
 
+    /* A base that sends other data in each poll, also when the clock starts again at 0 */
+    for(uint32_t start = 0; start < 2; ++start) {
+        NetatmoPollRows rows = {0};
+        uint32_t begin = start ? 0u - 1000 * 1000 : 5, first = 0, minutes = 0, later = 0;
+        for(uint32_t t = 0; t < 65 * 60 * 1000; t += 10760) {
+            if(!netatmo_poll_row_due(&rows, t + 1, begin + t)) continue;
+            assert(!netatmo_poll_row_due(&rows, t + 1, begin + t + 600000)); /* the same */
+            if(t <= 4 * 10760) {
+                first++;
+            } else if(t <= 4 * 10760 + 5 * 60 * 1000) {
+                minutes++;
+            } else {
+                later++;
+            }
+        }
+        assert(first == 5 && minutes == 4 && later == 11);
+    }
+
+    /* A change that comes too early is saved later, if it is still there. */
+    NetatmoPollRows rows = {0};
+    for(uint32_t i = 1; i <= NETATMO_POLL_ROWS; ++i)
+        assert(netatmo_poll_row_due(&rows, i, i * 1000));
+    assert(!netatmo_poll_row_due(&rows, 9, 20000));
+    assert(netatmo_poll_row_due(&rows, 9, 66000));
+    assert(!netatmo_poll_row_due(&rows, 9, 900000));
+
+    /* The same data with another list of modules is not a change. */
+    uint8_t same[] = {0x02, 0xaa, 0x03, 0x88, 0x25, 0x09, 0x01, 0x02};
+    assert(decode_base(same, sizeof(same), &r));
+    uint32_t hash = netatmo_poll_hash(&r);
+    same[3] = 0xaa;
+    assert(decode_base(same, sizeof(same), &r) && hash && netatmo_poll_hash(&r) == hash);
+    same[7] = 0x03;
+    assert(decode_base(same, sizeof(same), &r) && netatmo_poll_hash(&r) != hash);
+    assert(decode_base(same, 4, &r) && !netatmo_poll_hash(&r));
+
     /* something else: a low number that cannot be a module, or no module at all */
     static const uint8_t odd[] = {0x02, 0xaa, 0x03};
     assert(decode_base(odd, sizeof(odd), &r) && r.kind == NetatmoKindOther && !r.link_count);

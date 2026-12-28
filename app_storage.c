@@ -505,12 +505,11 @@ void csv_stop(App* app) {
 
 /* Add a full or undocumented frame, or now and then a base station, to today's CSV
  * file. */
-void csv_append(App* app, const RxFrame* frame) {
-    const NetatmoReading* reading = &frame->reading;
+void csv_append(App* app, RxFrame* frame) {
+    NetatmoReading* reading = &frame->reading;
     uint32_t cycle_ms = 0;
     if(reading->kind == NetatmoKindBase) {
-        /* Polls with data are rare and always saved. */
-        if(!base_row_due(app, reading->id, &cycle_ms) && !reading->poll_data) return;
+        if(!base_row_due(app, reading, &cycle_ms)) return;
     } else if(!(reading->fields & NetatmoFieldBattery) && reading->kind != NetatmoKindOther) {
         return;
     }

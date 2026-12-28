@@ -192,6 +192,23 @@ void netatmo_cycle_add(NetatmoCycle* cycle, uint32_t time);
  * in a row were never heard. */
 uint32_t netatmo_cycle_ms(const NetatmoCycle* cycle);
 
+/* Polls with data of a base are saved when the data differs from the last saved one: the first
+ * five changes, then at most one per minute for 5 minutes, then one every 5 minutes. */
+typedef struct {
+    uint8_t count; /* up to NETATMO_POLL_ROWS */
+    uint32_t start; /* time of the last one of the first five, in ms */
+    uint32_t last;
+    uint32_t data; /* netatmo_poll_hash() of the last saved one */
+} NetatmoPollRows;
+
+#define NETATMO_POLL_ROWS 5
+
+/* Stands for the data in a poll, 0 if it has none */
+uint32_t netatmo_poll_hash(const NetatmoReading* base);
+
+/* True if a poll with this data is to be saved, which is then taken as done. */
+bool netatmo_poll_row_due(NetatmoPollRows* rows, uint32_t data, uint32_t time);
+
 #define NETATMO_CSV_HEADER                                              \
     "time,id,type,temperature_c,humidity_pct,co2_ppm,co2_raw,wind_kmh," \
     "wind_dir_deg,battery_mv,link_db,rssi_dbm,raw\n"

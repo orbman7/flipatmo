@@ -274,6 +274,31 @@ uint32_t netatmo_cycle_ms(const NetatmoCycle* cycle) {
     return (cycle->sum + cycle->cycles / 2) / cycle->cycles;
 }
 
+uint32_t netatmo_poll_hash(const NetatmoReading* base) {
+    if(!base->poll_data) return 0;
+    uint32_t hash = 2166136261u; /* FNV-1a */
+    for(uint8_t i = base->poll_data; i <= base->raw[0]; ++i)
+        hash = (hash ^ base->raw[i]) * 16777619u;
+    return hash ? hash : 1;
+}
+
+bool netatmo_poll_row_due(NetatmoPollRows* rows, uint32_t data, uint32_t time) {
+    if(data == rows->data) return false;
+    const uint32_t minute = 60 * 1000;
+    if(rows->count < NETATMO_POLL_ROWS) {
+        rows->count++;
+        rows->start = time;
+    } else {
+        uint32_t wait = time - rows->start <= 5 * minute ? minute : 5 * minute;
+        if(time - rows->last < wait) return false;
+        /* stays in the past when the clock starts again at 0 */
+        if(wait > minute) rows->start = time - 5 * minute - 1;
+    }
+    rows->last = time;
+    rows->data = data;
+    return true;
+}
+
 bool netatmo_csv_row(
     const NetatmoReading* reading,
     const char* time,

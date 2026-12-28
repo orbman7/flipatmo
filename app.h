@@ -129,6 +129,7 @@ typedef struct {
     uint8_t co2_next; /* oldest sample */
     uint32_t last_row; /* base station: last CSV row, 0 = none */
     bool cycle_saved; /* its rows have the cycle */
+    NetatmoPollRows poll_rows;
     NetatmoCycle cycle;
     uint32_t frames;
 } Sensor;
@@ -203,6 +204,8 @@ typedef struct {
     uint32_t frames_total;
     uint32_t unconfirmed[SENSOR_MAX]; /* IDs received once, not listed yet */
     uint8_t unconfirmed_next; /* entry to overwrite next */
+    uint32_t poll_saved; /* base not listed yet of which a poll with data was saved */
+    uint32_t poll_saved_data;
 
     /* Changed by the GUI thread only, one entry at a time, and read by all others
      * without a lock; 0 = unused. */
@@ -321,7 +324,7 @@ void csv_feed(
 uint32_t prune_csv(uint8_t days, bool delete);
 void csv_start(App* app);
 void csv_stop(App* app);
-void csv_append(App* app, const RxFrame* frame);
+void csv_append(App* app, RxFrame* frame);
 
 /* --- app_radio.c --- */
 
@@ -348,7 +351,7 @@ void correct_kind(App* app, NetatmoReading* reading);
 void clear_sensors(App* app);
 void remove_device(App* app, uint32_t id);
 void arrange_sensors(App* app);
-bool base_row_due(App* app, uint32_t id, uint32_t* cycle_ms);
+bool base_row_due(App* app, NetatmoReading* base, uint32_t* cycle_ms);
 void select_previous(App* app);
 void select_next(App* app);
 void cycle_list_reading(App* app);

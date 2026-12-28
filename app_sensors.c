@@ -253,18 +253,34 @@ bool apply_frame(App* app, const RxFrame* frame) {
 }
 
 /* True every 10 minutes for a base station that is in the list, so not for noise, and once
- * more when its cycle is known. */
-bool base_row_due(App* app, uint32_t id, uint32_t* cycle_ms) {
+ * more when its cycle is known.  Changed data in a poll has its own rule; data that was
+ * saved already is taken out of the poll. */
+bool base_row_due(App* app, NetatmoReading* base, uint32_t* cycle_ms) {
     bool due = false;
     uint32_t now = furi_get_tick();
+    uint32_t data = netatmo_poll_hash(base);
     furi_mutex_acquire(app->mutex, FuriWaitForever);
-    Sensor* sensor = sensor_find(app, id);
+    Sensor* sensor = sensor_find(app, base->id);
     if(sensor) {
         *cycle_ms = netatmo_cycle_ms(&sensor->cycle);
+        if(app->poll_saved == base->id) {
+            sensor->poll_rows.count = 1;
+            sensor->poll_rows.data = app->poll_saved_data;
+            app->poll_saved = 0;
+        }
+        if(data == sensor->poll_rows.data) data = base->poll_data = 0;
+    }
+    if(data && !sensor) {
+        due = true; /* might be the only one that is ever received */
+        app->poll_saved = base->id;
+        app->poll_saved_data = data;
+    } else if(data) {
+        due = netatmo_poll_row_due(&sensor->poll_rows, data, now);
+    } else if(sensor) {
         due = !sensor->last_row || now - sensor->last_row >= BASE_ROW_MS ||
               (*cycle_ms && !sensor->cycle_saved);
     }
-    if(due) {
+    if(due && sensor) {
         sensor->last_row = now ? now : 1;
         if(*cycle_ms) sensor->cycle_saved = true;
     }
