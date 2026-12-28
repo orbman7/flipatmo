@@ -132,7 +132,8 @@ screen:
   module.
 - **CO2 overview**: the highest CO2 level of all calibrated modules.
 - **Locate module**: all values of the nearest device; for a base station, the averages of its
-  modules. It does not start while two devices are about equally near.
+  modules, and for a thermostat its target temperature. It does not start while two devices are
+  about equally near.
 - **Module status**: battery and link of the nearest module; for a base station, the lowest
   values among its modules.
 - **Details**: all values of that device, however far away.

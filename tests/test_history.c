@@ -143,6 +143,7 @@ int main(int argc, char** argv) {
             assert(netatmo_record_parse(lines[i], &r));
             netatmo_report_add(&links, &r);
         }
+        netatmo_report_finish(&links); /* removes module 03, which was only polled */
         const NetatmoReportModule* m = links.modules;
         assert(links.count == 3 && m[0].id == 0x0012907E && m[1].id == 0x01129102);
         assert(m[1].to_base.missed == 12 && m[1].to_base.total == 184);
@@ -498,6 +499,33 @@ int main(int argc, char** argv) {
         assert(report->count == 1 && report->modules[0].clock_offset == -3);
         line[strlen(line) - 1] = 0;
         assert(netatmo_record_parse(line, &r) && !r.clock);
+        free(report);
+    }
+
+    /* An undocumented frame does not change the kind of a known module, in any order.  Rows of
+     * the base count for a module also before its own first one, but do not add a module. */
+    for(uint8_t backwards = 0; backwards < 2; ++backwards) {
+        static const char* const lines[] = {
+            "2026-12-28 10:00:00,0012907E,Base,,,,,,,,,-70,"
+            "03 04 cycle 6.409s M>B 03:5 of 50 B>M 03:1/40 04:0/40",
+            "2026-12-28 10:01:00,01129103,Indoor,20.0,50,,400000,,,5500,-70,-60,",
+            "2026-12-28 10:10:00,0012907E,Base,,,,,,,,,-70,"
+            "03 04 cycle 6.409s M>B 03:5 of 50 B>M 03:1/40 04:0/40",
+            "2026-12-28 10:11:00,01129103,Unknown,,,,,,,,,-60,0C01129103",
+        };
+        NetatmoReport* report = calloc(1, sizeof(NetatmoReport));
+        for(uint8_t i = 0; i < 4; ++i) {
+            assert(netatmo_record_parse(lines[backwards ? 3 - i : i], &r));
+            netatmo_report_add(report, &r);
+        }
+        netatmo_report_finish(report);
+        const NetatmoReportModule* m = &report->modules[1];
+        assert(report->count == 2 && report->modules[0].kind == NetatmoKindBase);
+        assert(m->id == 0x01129103 && m->kind == NetatmoKindIndoor && m->records == 2);
+        assert(m->last - m->first == 600 && m->first % 3600 == 60);
+        assert(m->to_base.missed == 10 && m->to_base.total == 100);
+        assert(m->to_module.missed == 2 && m->to_module.total == 80);
+        assert(report->modules[0].to_base.total == 200);
         free(report);
     }
 

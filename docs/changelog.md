@@ -6,9 +6,12 @@ Unreleased:
 - History report: choice of the period, modules grouped by base, page with missed answers.
 - Target temperature of thermostats (experimental), and of valves in the list.
 - *Locate module*: empty bar when a device is out of reach.
+- Screensaver for thermostats, with the target temperature.
 - Screensaver: switches faster to a nearer device.
 - Valves and thermostats: offset of their clock on the detail page and in the history report.
 - Unchanged data of heating bases is saved again after 5 minutes.
+- History report: an unknown frame no longer changes the type of a module.
+- Config: the CO2 calibration list is up to date after a purge.
 - US frequency corrected to 916.0 MHz; the European one is shown as 869.0 MHz.
 
 v1.3:

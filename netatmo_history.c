@@ -382,17 +382,35 @@ static void share_add(NetatmoShare* share, uint32_t missed, uint32_t total) {
     share->total += total;
 }
 
-/* A base and its modules have the same station byte; the last byte is the module number. */
-static NetatmoReportModule*
-    report_module(NetatmoReport* report, uint32_t base_id, uint8_t number) {
+/* NULL if the device has no entry */
+static NetatmoReportModule* report_find(NetatmoReport* report, uint32_t id) {
     for(uint8_t i = 0; i < report->count; ++i) {
-        const uint32_t id = report->modules[i].id;
-        if(id >> 24 == 0x01 && (id >> 16 & 0xff) == (base_id >> 16 & 0xff) &&
-           (id >> 8 & 0xff) == 0x91 && (id & 0xff) == number) {
-            return &report->modules[i];
-        }
+        if(report->modules[i].id == id) return &report->modules[i];
     }
     return NULL;
+}
+
+/* The entry of a device, a new one without records if it has none.  Noise makes room for it if
+ * needed; NULL if there is none.  Entries move, so pointers to others are not valid after this. */
+static NetatmoReportModule* report_entry(NetatmoReport* report, uint32_t id) {
+    NetatmoReportModule* module = report_find(report, id);
+    if(module) return module;
+    if(report->count == NETATMO_REPORT_MAX) {
+        uint8_t noise = 0;
+        while(noise < report->count && !is_noise(&report->modules[noise]))
+            noise++;
+        if(noise == report->count) return NULL;
+        report_remove(report, noise);
+    }
+    uint8_t pos = 0;
+    while(pos < report->count && report->modules[pos].id < id)
+        pos++;
+    module = &report->modules[pos];
+    memmove(module + 1, module, (report->count - pos) * sizeof(*module));
+    memset(module, 0, sizeof(*module));
+    module->id = id;
+    report->count++;
+    return module;
 }
 
 /* "02 03 04 cycle 6.409s M>B 02:12 of 94 B>M 02:3/80 03:0/85", see netatmo_csv_row().
@@ -434,49 +452,40 @@ static void read_links(const char* links, LinkCallback callback, void* context) 
 
 typedef struct {
     NetatmoReport* report;
-    NetatmoReportModule* base;
+    uint32_t base_id;
 } ReportLinks;
 
 static void
     report_add_link(void* context, uint8_t number, bool to_base, uint32_t missed, uint32_t total) {
     const ReportLinks* links = context;
-    NetatmoReportModule* base = links->base;
-    NetatmoReportModule* module = report_module(links->report, base->id, number);
+    NetatmoReportModule* base = report_find(links->report, links->base_id);
     share_add(to_base ? &base->to_base : &base->to_module, missed, total);
+    /* A base and its modules have the same station byte; the last byte is the module number.
+     * The first row of a module can come later, so it gets its entry now, if there is room.
+     * Without any row it is removed at the end. */
+    const uint32_t id = 0x01009100 | (links->base_id & 0x00ff0000) | number;
+    NetatmoReportModule* module = report_find(links->report, id);
+    if(!module && links->report->count < NETATMO_REPORT_MAX) {
+        module = report_entry(links->report, id);
+    }
     if(module) share_add(to_base ? &module->to_base : &module->to_module, missed, total);
 }
 
 void netatmo_report_add(NetatmoReport* report, const NetatmoRecord* record) {
-    uint8_t pos = 0;
-    while(pos < report->count && report->modules[pos].id < record->id)
-        pos++;
-    NetatmoReportModule* module = &report->modules[pos];
-    if(pos == report->count || module->id != record->id) {
-        if(report->count == NETATMO_REPORT_MAX) {
-            /* Noise makes room for a real module. */
-            uint8_t noise = 0;
-            while(noise < report->count && !is_noise(&report->modules[noise]))
-                noise++;
-            if(noise == report->count) {
-                report->full = true;
-                return;
-            }
-            report_remove(report, noise);
-            if(noise < pos) pos--;
-            module = &report->modules[pos];
-        }
-        memmove(module + 1, module, (report->count - pos) * sizeof(*module));
-        memset(module, 0, sizeof(*module));
-        module->id = record->id;
-        module->first = record->time;
-        report->count++;
+    NetatmoReportModule* module = report_entry(report, record->id);
+    if(!module) {
+        report->full = true;
+        return;
     }
-    /* The files come in any order. */
-    if(record->time < module->first) module->first = record->time;
-    if(record->time >= module->last) {
-        module->last = record->time;
+    /* The files come in any order.  An undocumented frame says nothing about the kind of a
+     * known module. */
+    const bool latest = record->time >= module->last;
+    if(!module->records ||
+       (record->kind != NetatmoKindOther && (latest || module->kind == NetatmoKindOther))) {
         module->kind = record->kind;
     }
+    if(!module->records || record->time < module->first) module->first = record->time;
+    if(latest) module->last = record->time;
     if(record->cycle_ms && (!module->cycle_ms || record->cycle_ms < module->cycle_ms)) {
         module->cycle_ms = record->cycle_ms;
     }
@@ -496,7 +505,7 @@ void netatmo_report_add(NetatmoReport* report, const NetatmoRecord* record) {
             stats_add(&module->stats[i], record->value[i], record->time);
     }
     if(record->links) {
-        ReportLinks links = {.report = report, .base = module};
+        ReportLinks links = {.report = report, .base_id = record->id};
         read_links(record->links, report_add_link, &links);
     }
 }

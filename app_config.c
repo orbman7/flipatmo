@@ -199,6 +199,10 @@ void prune_result(DialogExResult result, void* context) {
         scan_stop(app); /* a file being read cannot be deleted */
         if(!prune_now(app)) ok = false;
         notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
+        /* The list of modules can be shorter now; the same one stays selected. */
+        const uint8_t index = variable_item_get_current_value_index(app->config_module);
+        config_open(app, app->indoor_count ? app->indoor_ids[index] : 0);
+        return;
     } else if(result != DialogExResultLeft) {
         return;
     }

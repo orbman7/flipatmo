@@ -80,6 +80,8 @@ static void trend_line(const char* line, void* context) {
     App* app = context;
     NetatmoRecord record;
     if(!netatmo_record_parse(line, &record) || is_blocked(app, record.id)) return;
+    /* csv_feed() goes a bit too far, and parts must not overlap: rows would count twice. */
+    if(record.time < app->trend_from || record.time >= app->trend_to) return;
     if(record.id == app->trend_new->id)
         netatmo_record_calibrate(&record, app->history_cal, app->history_cal_count);
     netatmo_trend_add(app->trend_new, &record);
@@ -87,6 +89,8 @@ static void trend_line(const char* line, void* context) {
 
 /* start <= time < end */
 static void trend_read(App* app, uint32_t start, uint32_t end) {
+    app->trend_from = start;
+    app->trend_to = end;
     for(uint32_t day = start / SECONDS_PER_DAY; day <= (end - 1) / SECONDS_PER_DAY; ++day) {
         char path[48];
         csv_path_of_day(day, path, sizeof(path));
@@ -1028,9 +1032,11 @@ bool trend_input_callback(InputEvent* event, void* context) {
         return true;
     case InputKeyUp:
         select_previous(app);
+        app->trend_page = 0;
         break;
     case InputKeyDown:
         select_next(app);
+        app->trend_page = 0;
         break;
     case InputKeyRight: /* more modules of a base */
         if(event->type == InputTypeShort) app->trend_page++;

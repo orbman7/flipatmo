@@ -18,9 +18,10 @@ static ListReading saver_screen(const App* app) {
 /* Whether a device has something recent to show on the screens for a single one */
 static bool can_show(const App* app, const Sensor* sensor) {
     if(sensor->data.kind == NetatmoKindBase) return is_recent(sensor->last_seen);
-    uint8_t needed = saver_screen(app) == ListReadingModule ? NetatmoFieldBattery :
-                                                              NetatmoFieldTemp | NetatmoFieldWind;
-    return (sensor->data.fields & needed) && is_recent(sensor->last_reading);
+    if(!is_recent(sensor->last_reading)) return false;
+    if(saver_screen(app) == ListReadingModule) return sensor->data.fields & NetatmoFieldBattery;
+    return (sensor->data.fields & (NetatmoFieldTemp | NetatmoFieldWind)) ||
+           sensor->data.kind == NetatmoKindThermostat;
 }
 
 /* The nearest device to show, NULL if there is none with a recent value.  While the usual
@@ -218,7 +219,7 @@ typedef struct {
 } Digits;
 
 static const Digits full_digits = {.top = 7, .height = 50, .width = 25, .line = 7, .gap = 4};
-/* Below a name */
+/* Below a name or a title */
 static const Digits named_digits = {.top = 15, .height = 48, .width = 25, .line = 7, .gap = 4};
 static const Digits large_digits = {.top = 2, .height = 42, .width = 21, .line = 6, .gap = 4};
 static const Digits count_digits = {.top = 7, .height = 29, .width = 15, .line = 5, .gap = 4};
@@ -430,6 +431,13 @@ static void draw_valve(Canvas* canvas, const NetatmoReading* data, bool fahrenhe
     draw_small(canvas, 6, 61, AlignLeft, "target");
     uint8_t x = draw_number(canvas, 38, 88, 5, text, lower_digits);
     canvas_draw_circle(canvas, x + 1, lower_digits.top + 1, 1);
+}
+
+/* Only its target: the temperature of the room is not known. */
+static void draw_thermostat(Canvas* canvas, const NetatmoReading* data, bool fahrenheit) {
+    const float target = data->valve.target * 0.1f;
+    draw_small(canvas, 64, 9, AlignCenter, "target");
+    draw_temp(canvas, 128, &target, 1, fahrenheit, &named_digits);
 }
 
 static void draw_wind(Canvas* canvas, const NetatmoReading* data) {
@@ -738,6 +746,8 @@ static void saver_draw(Canvas* canvas, void* context) {
         draw_wind(canvas, &sensor->data);
     } else if(sensor->data.kind == NetatmoKindValve) {
         draw_valve(canvas, &sensor->data, app->fahrenheit);
+    } else if(sensor->data.kind == NetatmoKindThermostat) {
+        draw_thermostat(canvas, &sensor->data, app->fahrenheit);
     } else {
         draw_climate(canvas, sensor, app->fahrenheit);
     }

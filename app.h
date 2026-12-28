@@ -299,6 +299,8 @@ typedef struct {
     uint32_t trend_id; /* what was asked for last */
     uint32_t trend_span;
     uint32_t trend_started;
+    uint32_t trend_from; /* the part being read: from <= time < to */
+    uint32_t trend_to;
     volatile bool trend_dirty; /* a new reading of this module was saved */
 } App;
 
