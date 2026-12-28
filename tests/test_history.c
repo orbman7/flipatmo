@@ -104,11 +104,29 @@ int main(int argc, char** argv) {
         .battery_mv = 5300,
         .fields = NetatmoFieldTemp | NetatmoFieldHumidity | NetatmoFieldBattery};
     char row[256];
-    assert(netatmo_csv_row(&reading, "2028-02-29 12:00:00", 0, -70, row, sizeof(row)));
+    assert(netatmo_csv_row(&reading, "2028-02-29 12:00:00", 0, 0, -70, row, sizeof(row)));
     assert(netatmo_record_parse(row, &r) && r.kind == NetatmoKindOutdoor && r.metrics == 5);
     assert(r.value[NetatmoMetricTemp] == -123 && r.value[NetatmoMetricHumidity] == 1000);
     assert(netatmo_record_parse("2028-02-29 12:00:00,0012347E,Base,,,,,,,,,-61,02 03", &r));
     assert(r.kind == NetatmoKindBase && !r.metrics && !r.co2_raw && r.rssi == -61);
+    assert(!r.cycle_ms);
+    assert(netatmo_record_parse(
+        "2028-02-29 12:00:00,0012347E,Base,,,,,,,,,-61,02 03 cycle 6.409s", &r));
+    assert(r.cycle_ms == 6409 && r.rssi == -61);
+    /* The report shows the shortest one, as the others are multiples. */
+    static NetatmoReport cycles;
+    static const uint32_t seen[] = {0, 12817, 6409, 0, 19226};
+    for(uint8_t i = 0; i < 5; ++i) {
+        r.cycle_ms = seen[i];
+        netatmo_report_add(&cycles, &r);
+    }
+    assert(cycles.count == 1 && cycles.modules[0].cycle_ms == 6409);
+    /* also as written by the app */
+    NetatmoReading base = {.id = 0x0012347E, .kind = NetatmoKindBase, .link_count = 1};
+    char base_row[256];
+    assert(
+        netatmo_csv_row(&base, "2028-02-29 12:00:00", 0, 10060, -61, base_row, sizeof(base_row)));
+    assert(netatmo_record_parse(base_row, &r) && r.cycle_ms == 10060);
 
     const char* bad[] = {
         "",

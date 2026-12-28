@@ -670,7 +670,18 @@ void draw_detail(Canvas* canvas, void* context) {
     case NetatmoKindBase:
         /* The base polls these modules; the value sent with each one is shown
          * as hex because its meaning is not certain. */
-        canvas_draw_str(canvas, 2, 22, "Polls modules:");
+        if(netatmo_cycle_ms(&sensor.cycle)) {
+            uint32_t cycle = netatmo_cycle_ms(&sensor.cycle);
+            snprintf(
+                line,
+                sizeof(line),
+                "Polls every %lu.%03lus:",
+                (unsigned long)(cycle / 1000),
+                (unsigned long)(cycle % 1000));
+        } else {
+            snprintf(line, sizeof(line), "Polls modules:");
+        }
+        canvas_draw_str(canvas, 2, 22, line);
         for(uint8_t i = 0; i < data->link_count; ++i) {
             snprintf(line, sizeof(line), "%02X", data->links[i].module);
             canvas_draw_str(canvas, 2 + i * 18, 32, line);

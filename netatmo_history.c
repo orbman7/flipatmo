@@ -1,6 +1,7 @@
 #include "netatmo_history.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define SECONDS_PER_DAY 86400u
@@ -160,6 +161,15 @@ bool netatmo_record_parse(const char* line, NetatmoRecord* record) {
         pos = parse_tenths(pos, &value, &found);
         if(i == 3 && pos && value < 0 && value > -2000) record->rssi = (int16_t)(value / 10);
     }
+    if(pos && record->kind == NetatmoKindBase) {
+        const char* cycle = strstr(pos, "cycle ");
+        if(cycle) {
+            char* end;
+            uint32_t ms = strtoul(cycle + 6, &end, 10) * 1000;
+            if(*end == '.') ms += strtoul(end + 1, &end, 10);
+            if(*end == 's') record->cycle_ms = ms; /* not if the line is cut off */
+        }
+    }
     return true;
 }
 
@@ -297,6 +307,9 @@ void netatmo_report_add(NetatmoReport* report, const NetatmoRecord* record) {
     if(record->time >= module->last) {
         module->last = record->time;
         module->kind = record->kind;
+    }
+    if(record->cycle_ms && (!module->cycle_ms || record->cycle_ms < module->cycle_ms)) {
+        module->cycle_ms = record->cycle_ms;
     }
     module->records++;
     if(record->rssi &&

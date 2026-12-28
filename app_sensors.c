@@ -243,6 +243,7 @@ bool apply_frame(App* app, const RxFrame* frame) {
             (NetatmoCo2Sample){.time = sensor->last_seen, .raw = in->co2_raw};
         sensor->co2_next = (sensor->co2_next + 1) % CO2_SAMPLES;
     }
+    if(in->kind == NetatmoKindBase) netatmo_cycle_add(&sensor->cycle, frame->tick);
     sensor->frames++;
     app->frames_total++;
 
@@ -251,14 +252,22 @@ bool apply_frame(App* app, const RxFrame* frame) {
     return is_new;
 }
 
-/* True every 10 minutes for a base station that is in the list, so not for noise. */
-bool base_row_due(App* app, uint32_t id) {
+/* True every 10 minutes for a base station that is in the list, so not for noise, and once
+ * more when its cycle is known. */
+bool base_row_due(App* app, uint32_t id, uint32_t* cycle_ms) {
     bool due = false;
     uint32_t now = furi_get_tick();
     furi_mutex_acquire(app->mutex, FuriWaitForever);
     Sensor* sensor = sensor_find(app, id);
-    if(sensor) due = !sensor->last_row || now - sensor->last_row >= BASE_ROW_MS;
-    if(due) sensor->last_row = now ? now : 1;
+    if(sensor) {
+        *cycle_ms = netatmo_cycle_ms(&sensor->cycle);
+        due = !sensor->last_row || now - sensor->last_row >= BASE_ROW_MS ||
+              (*cycle_ms && !sensor->cycle_saved);
+    }
+    if(due) {
+        sensor->last_row = now ? now : 1;
+        if(*cycle_ms) sensor->cycle_saved = true;
+    }
     furi_mutex_release(app->mutex);
     return due;
 }

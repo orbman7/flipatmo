@@ -174,6 +174,23 @@ uint8_t netatmo_list_position(
     uint8_t count,
     const NetatmoReading* added);
 
+/* How often a base station polls its modules, from the times of the polls heard.  Weather
+ * stations: 6.41 s, heating systems: 10.76 s. */
+typedef struct {
+    uint32_t last; /* ms, 0 = none yet */
+    uint32_t sum; /* of the gaps in ms */
+    uint32_t cycles; /* in these gaps: more than one if polls were missed */
+    uint8_t gaps; /* up to NETATMO_CYCLE_GAPS */
+} NetatmoCycle;
+
+#define NETATMO_CYCLE_GAPS 3 /* needed for a result */
+
+void netatmo_cycle_add(NetatmoCycle* cycle, uint32_t time);
+
+/* The average in ms, or 0 if not known yet.  It is a multiple of the real cycle if two polls
+ * in a row were never heard. */
+uint32_t netatmo_cycle_ms(const NetatmoCycle* cycle);
+
 #define NETATMO_CSV_HEADER                                              \
     "time,id,type,temperature_c,humidity_pct,co2_ppm,co2_raw,wind_kmh," \
     "wind_dir_deg,battery_mv,link_db,rssi_dbm,raw\n"
@@ -181,13 +198,14 @@ uint8_t netatmo_list_position(
 /*
  * One CSV line for a received frame.  Values the frame does not contain stay
  * empty; the last one has the raw bytes of an undocumented frame or block, or the numbers of
- * the modules that a base station polls.  co2_ppm is 0
+ * the modules that a base station polls and its cycle, if known (not 0).  co2_ppm is 0
  * for a module without calibration.  Returns false if the line does not fit.
  */
 bool netatmo_csv_row(
     const NetatmoReading* reading,
     const char* time,
     uint16_t co2_ppm,
+    uint32_t cycle_ms,
     int rssi,
     char* out,
     size_t size);

@@ -182,7 +182,7 @@ static void on_frame(const NetatmoReading* reading, void* context) {
      * which helps to receive its modules. */
     if(app->hide_bases && reading->kind == NetatmoKindBase) return;
 
-    RxFrame frame = {.reading = *reading, .rssi = -200};
+    RxFrame frame = {.reading = *reading, .rssi = -200, .tick = furi_get_tick()};
     /* The burst may just have ended, so use the strongest recent sample. */
     for(int i = 0; i < RSSI_HISTORY; ++i) {
         if(app->rssi_history[i] > frame.rssi) frame.rssi = app->rssi_history[i];

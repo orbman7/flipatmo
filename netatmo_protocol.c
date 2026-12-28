@@ -227,10 +227,42 @@ const char* netatmo_kind_name(NetatmoKind kind) {
     }
 }
 
+#define CYCLE_GAP_MIN 1000
+#define CYCLE_GAP_MAX (10 * 60 * 1000) /* beyond, small errors add up */
+
+void netatmo_cycle_add(NetatmoCycle* cycle, uint32_t time) {
+    uint32_t gap = time - cycle->last;
+    bool first = !cycle->last;
+    if(!first && gap < CYCLE_GAP_MIN) return; /* the same poll twice */
+    cycle->last = time ? time : 1;
+    if(first || gap > CYCLE_GAP_MAX) return;
+
+    uint32_t length = cycle->cycles ? cycle->sum / cycle->cycles : gap;
+    uint32_t count = (gap + length / 2) / length;
+    uint32_t expected = count * length;
+    uint32_t error = gap > expected ? gap - expected : expected - gap;
+    if(!count || error > 20 + 2 * count) {
+        /* No multiple of the cycle: start again with this gap. */
+        cycle->sum = 0;
+        cycle->cycles = 0;
+        cycle->gaps = 0;
+        count = 1;
+    }
+    cycle->sum += gap;
+    cycle->cycles += count;
+    if(cycle->gaps < NETATMO_CYCLE_GAPS) cycle->gaps++;
+}
+
+uint32_t netatmo_cycle_ms(const NetatmoCycle* cycle) {
+    if(cycle->gaps < NETATMO_CYCLE_GAPS) return 0;
+    return (cycle->sum + cycle->cycles / 2) / cycle->cycles;
+}
+
 bool netatmo_csv_row(
     const NetatmoReading* reading,
     const char* time,
     uint16_t co2_ppm,
+    uint32_t cycle_ms,
     int rssi,
     char* out,
     size_t size) {
@@ -273,6 +305,16 @@ bool netatmo_csv_row(
         for(uint8_t i = 0; i < reading->link_count; ++i) {
             if(i) raw[i * 3 - 1] = ' ';
             snprintf(&raw[i * 3], 3, "%02X", reading->links[i].module);
+        }
+        if(cycle_ms) {
+            size_t used = strlen(raw);
+            snprintf(
+                &raw[used],
+                sizeof(raw) - used,
+                "%scycle %lu.%03lus",
+                used ? " " : "",
+                (unsigned long)(cycle_ms / 1000),
+                (unsigned long)(cycle_ms % 1000));
         }
     }
 

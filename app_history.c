@@ -272,6 +272,15 @@ static void draw_report_summary(Canvas* canvas, const NetatmoReportModule* modul
         canvas_draw_str_aligned(canvas, 126, 44, AlignRight, AlignBottom, "Values >");
         break;
     }
+    if(module->cycle_ms) {
+        snprintf(
+            line,
+            sizeof(line),
+            "Cycle %lu.%03lu s",
+            (unsigned long)(module->cycle_ms / 1000),
+            (unsigned long)(module->cycle_ms % 1000));
+        canvas_draw_str_aligned(canvas, 126, 44, AlignRight, AlignBottom, line);
+    }
     if(!module->strongest) return;
     canvas_draw_str(canvas, 2, 54, "Strongest signal (closest):");
     netatmo_time_pretty(module->strongest_time, false, time, sizeof(time));

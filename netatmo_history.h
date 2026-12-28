@@ -24,6 +24,7 @@ typedef struct {
     int32_t value[NetatmoMetricCount];
     uint32_t co2_raw; /* 0 = none */
     int16_t rssi; /* dBm at the Flipper, 0 = unknown */
+    uint32_t cycle_ms; /* base station: time between its polls, 0 = unknown */
 } NetatmoRecord;
 
 uint32_t netatmo_time(int year, int month, int day, int hour, int minute, int second);
@@ -34,7 +35,7 @@ void netatmo_time_pretty(uint32_t time, bool year, char* out, size_t size);
 
 /* "2026-12-24 08:15:30,...": only the time.  False if the line starts otherwise. */
 bool netatmo_record_time(const char* line, uint32_t* time);
-/* Parse one line; the raw bytes at its end are not needed.  False for the header,
+/* Parse one line; of the last column only the cycle of a base station is used.  False for the header,
  * incomplete and damaged lines. */
 bool netatmo_record_parse(const char* line, NetatmoRecord* record);
 /* Work out CO2 with the current calibration, so that values from before and after
@@ -90,6 +91,7 @@ typedef struct {
     uint32_t records;
     int16_t strongest; /* dBm, 0 = unknown */
     uint32_t strongest_time;
+    uint32_t cycle_ms; /* the shortest, as others can be a multiple of it; 0 = unknown */
     NetatmoStats stats[NetatmoMetricCount];
 } NetatmoReportModule;
 

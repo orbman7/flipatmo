@@ -1,5 +1,6 @@
 Unreleased:
 
+- The rows of base stations in the CSV file show the time between two polls, which tells weather stations (6.41 s) from heating systems (10.76 s). It is also on the detail page of a base station and in the history report.
 - The detail page shows the voltage of the battery as well, and the number of frames at the bottom right.
 - CO2 values count as old after 20 minutes instead of 15, as they come less often.
 

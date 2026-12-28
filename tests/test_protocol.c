@@ -222,7 +222,7 @@ int main(void) {
     assert(r.kind == NetatmoKindIndoor && !(r.fields & NetatmoFieldCo2));
     assert(fabsf(r.temp_c - 19.0f) < 0.01f && r.humidity == 53 && r.battery_mv == 5087);
     char line[256];
-    assert(netatmo_csv_row(&r, "t", 0, -90, line, sizeof(line)));
+    assert(netatmo_csv_row(&r, "t", 0, 0, -90, line, sizeof(line)));
     assert(!strcmp(line, "t,01123404,Indoor,19.0,53,,,,,5087,-70,-90,111B1C1D1E1F2021222324\n"));
     /* Another block there: not a known frame. */
     constants[26] = 0x12;
@@ -315,7 +315,7 @@ int main(void) {
     /* CSV lines: always 13 columns, empty where the frame has no value. */
     char row[256];
     assert(netatmo_decode_frame(co2, sizeof(co2), &r));
-    assert(netatmo_csv_row(&r, "2026-12-23 17:45:02", 785, -84, row, sizeof(row)));
+    assert(netatmo_csv_row(&r, "2026-12-23 17:45:02", 785, 0, -84, row, sizeof(row)));
     assert(
         !strcmp(row, "2026-12-23 17:45:02,01123404,Indoor,19.0,53,785,146241,,,5087,-70,-84,\n"));
     assert(netatmo_csv_date("2026-12-24.csv") == 20261224);
@@ -355,21 +355,42 @@ int main(void) {
     for(size_t i = 0; i < sizeof(other) / sizeof(other[0]); ++i)
         assert(netatmo_csv_date(other[i]) == 0);
     assert(netatmo_decode_frame(cold, sizeof(cold), &r));
-    assert(netatmo_csv_row(&r, "t", 0, -90, row, sizeof(row)));
+    assert(netatmo_csv_row(&r, "t", 0, 0, -90, row, sizeof(row)));
     assert(!strcmp(row, "t,015A9102,Outdoor,-5.3,88,,,,,3415,-83,-90,\n"));
     assert(netatmo_decode_frame(wind, sizeof(wind), &r));
-    assert(netatmo_csv_row(&r, "t", 0, -90, row, sizeof(row)));
+    assert(netatmo_csv_row(&r, "t", 0, 0, -90, row, sizeof(row)));
     assert(!strcmp(row, "t,015A9103,Wind,,,,,3.2,236,6166,-65,-90,\n"));
-    assert(!netatmo_csv_row(&r, "t", 0, -90, row, 20));
+    assert(!netatmo_csv_row(&r, "t", 0, 0, -90, row, 20));
     assert(netatmo_decode_frame(base, sizeof(base), &r));
-    assert(netatmo_csv_row(&r, "t", 0, -61, row, sizeof(row)));
+    assert(netatmo_csv_row(&r, "t", 0, 0, -61, row, sizeof(row)));
     assert(!strcmp(row, "t,005A907E,Base,,,,,,,,,-61,02 03\n"));
+    assert(netatmo_csv_row(&r, "t", 0, 6409, -61, row, sizeof(row)));
+    assert(!strcmp(row, "t,005A907E,Base,,,,,,,,,-61,02 03 cycle 6.409s\n"));
+
+    /* Cycle: known after three gaps, also with missed polls and a wrong start */
+    NetatmoCycle cycle = {0};
+    static const uint32_t polls[] = {0, 2, 3, 3, 4, 7, 8, 60};
+    for(size_t i = 0; i < sizeof(polls) / sizeof(polls[0]); ++i) {
+        netatmo_cycle_add(&cycle, 5000 + (uint32_t)(polls[i] * 6408.665) + i % 2);
+        /* The gap of two cycles does not count: only 2-3, 3-4 and 4-7 make three. */
+        assert((netatmo_cycle_ms(&cycle) != 0) == (i >= 5));
+    }
+    assert(netatmo_cycle_ms(&cycle) == 6409);
+    netatmo_cycle_add(&cycle, 5000000); /* after a long time */
+    assert(netatmo_cycle_ms(&cycle) == 6409);
+    for(uint32_t i = 1; i <= 4; ++i)
+        netatmo_cycle_add(&cycle, 5000000 + i * 10760); /* another rhythm */
+    assert(netatmo_cycle_ms(&cycle) == 10760);
+    cycle = (NetatmoCycle){0};
+    for(uint32_t i = 0; i < 4; ++i)
+        netatmo_cycle_add(&cycle, UINT32_MAX - 10000 + i * 6409); /* the clock wraps */
+    assert(netatmo_cycle_ms(&cycle) == 6409);
     uint8_t longest[NETATMO_FRAME_MAX] = {NETATMO_LEN_MAX, 0x01};
     crc = netatmo_crc16(longest, NETATMO_LEN_MAX + 1);
     longest[NETATMO_LEN_MAX + 1] = (uint8_t)(crc >> 8);
     longest[NETATMO_LEN_MAX + 2] = (uint8_t)crc;
     assert(netatmo_decode_frame(longest, sizeof(longest), &r) && r.kind == NetatmoKindOther);
-    assert(netatmo_csv_row(&r, "2026-12-23 17:45:02", 0, -100, row, sizeof(row)));
+    assert(netatmo_csv_row(&r, "2026-12-23 17:45:02", 0, 0, -100, row, sizeof(row)));
     assert(strstr(row, ",,,,,,,,,-100,3D01") && strlen(row) > 150);
 
     /* A zero bit lost in either long run is put back. */

@@ -128,12 +128,15 @@ typedef struct {
     NetatmoCo2Sample co2_samples[CO2_SAMPLES];
     uint8_t co2_next; /* oldest sample */
     uint32_t last_row; /* base station: last CSV row, 0 = none */
+    bool cycle_saved; /* its rows have the cycle */
+    NetatmoCycle cycle;
     uint32_t frames;
 } Sensor;
 
 typedef struct {
     NetatmoReading reading;
     int16_t rssi;
+    uint32_t tick; /* when it was received */
 } RxFrame;
 
 typedef struct {
@@ -345,7 +348,7 @@ void correct_kind(App* app, NetatmoReading* reading);
 void clear_sensors(App* app);
 void remove_device(App* app, uint32_t id);
 void arrange_sensors(App* app);
-bool base_row_due(App* app, uint32_t id);
+bool base_row_due(App* app, uint32_t id, uint32_t* cycle_ms);
 void select_previous(App* app);
 void select_next(App* app);
 void cycle_list_reading(App* app);
