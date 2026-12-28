@@ -106,7 +106,8 @@ and press OK. The list of up to 32 IDs is kept in
   list or on the detail page; any key ends it. See [Screensaver](#screensaver).
 - **Hide bases**: ignores base stations, so they are neither shown nor saved. Off by default.
 - **Blocked**: [blocked devices](#block-a-device); OK unblocks the shown one.
-- **History report**: see [Trends and history](#trends-and-history).
+- **History report**: Left/Right chooses the last 3, 6 or 24 hours, 7 days, or `All`; OK opens it. See
+  [Trends and history](#trends-and-history).
 - **Purge after**: deletes CSV files and CO2 calibrations older than 7, 30, 90 or
   180 days for good, now and at each start. Off by default; press OK to confirm a
   new value.
@@ -174,8 +175,9 @@ line bridges a time without data. If values are missing on the left, the line st
 from the last value of the period before. For a valve, a dashed line in the temperature
 graph is the target, and a low graph below shows how far the valve is open.
 
-The **history report** (in Config) covers the last 366 days. It starts with an overview: the time span and the
-number of modules and blocked devices. Down goes to the modules, Right/Left to the pages of a module: its
+The **history report** (in Config) covers the chosen period, `All` up to 366 days. It starts with an overview: the time span and the
+number of modules and blocked devices. Down goes to the modules: each base is followed by its modules,
+the station with the most records comes first. Right/Left goes to the pages of a module: its
 first and last record and strongest signal, each kind of value with the times of the
 highest and lowest one, the share of answers that the base and the module missed, and the CO2
 calibration. For a base, the share is that of all its modules. It needs rows of the base, so not *Hide bases*.

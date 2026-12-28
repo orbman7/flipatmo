@@ -354,6 +354,37 @@ int main(int argc, char** argv) {
         assert(single.count == 1 && single.modules[0].kind == NetatmoKindThermostat);
     }
 
+    /* Each base before its modules, the busiest station first, other devices last */
+    {
+        static NetatmoReport sorted;
+        static const struct {
+            uint32_t id;
+            uint8_t records;
+        } seen[] = {
+            {0x0012907E, 5}, /* the most of a single base, but not with its modules */
+            {0x0034907E, 2},
+            {0x01129102, 1},
+            {0x01349103, 3},
+            {0x01349102, 2},
+            {0x01230045, 90},
+            {0x01569104, 8}, /* its base was not heard */
+        };
+        static const uint32_t order[] = {
+            0x01569104, 0x0034907E, 0x01349102, 0x01349103, 0x0012907E, 0x01129102, 0x01230045};
+        memset(&r, 0, sizeof(r));
+        r.metrics = 1 << NetatmoMetricTemp;
+        for(uint8_t i = 0; i < 7; ++i) {
+            r.id = seen[i].id;
+            for(uint8_t k = 0; k < seen[i].records; ++k)
+                netatmo_report_add(&sorted, &r);
+        }
+        netatmo_report_finish(&sorted);
+        assert(sorted.count == 7);
+        for(uint8_t i = 0; i < 7; ++i)
+            assert(sorted.modules[i].id == order[i]);
+        assert(sorted.modules[0].records == 8 && sorted.modules[6].records == 90);
+    }
+
     /* Trend */
     static NetatmoTrend trend;
     netatmo_trend_init(&trend, 7, 1000, 3600);

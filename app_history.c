@@ -3,10 +3,19 @@
 
 #define REPORT_DAYS 366 /* including today */
 
+const ReportPeriod report_periods[REPORT_PERIODS] = {
+    {"3h", 3},
+    {"6h", 6},
+    {"24h", 24},
+    {"7d", 7 * 24},
+    {"All", 0},
+};
+
 static void report_line(const char* line, void* context) {
     App* app = context;
     NetatmoRecord record;
     if(!netatmo_record_parse(line, &record) || is_blocked(app, record.id)) return;
+    if(record.time < app->report_start) return;
     netatmo_record_calibrate(&record, app->history_cal, app->history_cal_count);
     netatmo_report_add(app->report, &record);
 }
@@ -21,7 +30,12 @@ static void csv_path_of_day(uint32_t day, char* out, size_t size) {
 static void history_report(App* app) {
     DateTime now;
     furi_hal_rtc_get_datetime(&now);
-    uint32_t today = netatmo_time(now.year, now.month, now.day, 0, 0, 0) / SECONDS_PER_DAY;
+    uint32_t time = netatmo_time(now.year, now.month, now.day, now.hour, now.minute, now.second);
+    uint32_t today = time / SECONDS_PER_DAY;
+    const uint32_t span = report_periods[app->report_period].hours * 3600u;
+    app->report_start = span && time > span ? time - span : 0;
+    const uint32_t max_age = app->report_start ? today - app->report_start / SECONDS_PER_DAY :
+                                                 REPORT_DAYS - 1;
     /* One bit for each day with a file, by its age: takes little memory. */
     uint8_t days[(REPORT_DAYS + 7) / 8] = {0};
     uint16_t count = 0;
@@ -36,7 +50,7 @@ static void history_report(App* app) {
             uint32_t day = netatmo_time(date / 10000, date / 100 % 100, date % 100, 0, 0, 0) /
                            SECONDS_PER_DAY;
             uint32_t age = today - day; /* huge for a day in the future */
-            if(age >= REPORT_DAYS || (days[age / 8] & (1 << age % 8))) continue;
+            if(age > max_age || (days[age / 8] & (1 << age % 8))) continue;
             days[age / 8] |= 1 << age % 8;
             count++;
         }
@@ -50,7 +64,7 @@ static void history_report(App* app) {
         if(!(days[age / 8] & (1 << age % 8))) continue;
         char path[48];
         csv_path_of_day(today - age, path, sizeof(path));
-        csv_feed(app, path, 0, 0, &app->history_cancel, report_line, app);
+        csv_feed(app, path, app->report_start, 0, &app->history_cancel, report_line, app);
         app->report_files_done++;
     }
     netatmo_report_finish(app->report);
@@ -228,7 +242,11 @@ static void draw_report_overview(Canvas* canvas, const App* app) {
     canvas_draw_str(canvas, 2, 10, "History");
     canvas_set_font(canvas, FontSecondary);
     uint16_t days = app->report_files;
-    snprintf(line, sizeof(line), "%u day%s", days, days == 1 ? "" : "s");
+    if(report_periods[app->report_period].hours) {
+        snprintf(line, sizeof(line), "Last %s", report_periods[app->report_period].name);
+    } else {
+        snprintf(line, sizeof(line), "%u day%s", days, days == 1 ? "" : "s");
+    }
     canvas_draw_str_aligned(canvas, 126, 10, AlignRight, AlignBottom, line);
     canvas_draw_line(canvas, 0, 13, 127, 13);
 
@@ -453,6 +471,12 @@ void draw_report(Canvas* canvas, void* context) {
         if(files) canvas_draw_box(canvas, 14, 43, 100 * done / files, 7);
     } else if(!report->count) {
         canvas_draw_str_aligned(canvas, 64, 36, AlignCenter, AlignBottom, "No saved readings");
+        if(report_periods[app->report_period].hours) {
+            canvas_set_font(canvas, FontSecondary);
+            snprintf(
+                line, sizeof(line), "in the last %s", report_periods[app->report_period].name);
+            canvas_draw_str_aligned(canvas, 64, 48, AlignCenter, AlignBottom, line);
+        }
     } else if(!app->report_module) {
         draw_report_overview(canvas, app);
     } else {

@@ -215,6 +215,12 @@ static void config_show_module(App* app) {
     variable_item_set_current_value_text(app->config_module, text);
 }
 
+static void config_report_changed(VariableItem* item) {
+    App* app = variable_item_get_context(item);
+    app->report_period = variable_item_get_current_value_index(item);
+    variable_item_set_current_value_text(item, report_periods[app->report_period].name);
+}
+
 static void config_module_changed(VariableItem* item) {
     config_show_module(variable_item_get_context(item));
 }
@@ -303,8 +309,11 @@ VariableItemList* config_list_alloc(App* app) {
     app->config_prune =
         variable_item_list_add(list, "Purge after", PRUNE_COUNT, prune_changed, app);
     prune_reset(app);
-    item = variable_item_list_add(list, "History report", 1, NULL, app);
-    variable_item_set_current_value_text(item, "OK");
+    item =
+        variable_item_list_add(list, "History report", REPORT_PERIODS, config_report_changed, app);
+    app->report_period = REPORT_PERIODS - 1; /* all */
+    variable_item_set_current_value_index(item, app->report_period);
+    config_report_changed(item);
     item = variable_item_list_add(list, "Delete history", 1, NULL, app);
     variable_item_set_current_value_text(item, "OK");
     item = variable_item_list_add(list, "About", 1, NULL, app);

@@ -109,7 +109,7 @@ typedef struct {
 } NetatmoReportModule;
 
 typedef struct {
-    NetatmoReportModule modules[NETATMO_REPORT_MAX]; /* sorted by ID */
+    NetatmoReportModule modules[NETATMO_REPORT_MAX]; /* by ID, in the end by station */
     uint8_t count;
     bool full; /* there were more modules */
 } NetatmoReport;
@@ -126,7 +126,8 @@ typedef struct {
 
 void netatmo_report_add(NetatmoReport* report, const NetatmoRecord* record);
 /* Call at the end.  Removes modules with a single record that has no values:
- * these are mostly noise that passed the checksum by chance. */
+ * these are mostly noise that passed the checksum by chance.  Puts each base before its
+ * modules, the station with the most records first.  Nothing can be added after that. */
 void netatmo_report_finish(NetatmoReport* report);
 void netatmo_report_overview(const NetatmoReport* report, NetatmoOverview* overview);
 

@@ -283,6 +283,8 @@ typedef struct {
     uint8_t history_cal_count;
 
     NetatmoReport* report; /* only while the screen is open */
+    uint8_t report_period; /* see report_periods[], kept while the app runs */
+    uint32_t report_start; /* older records are left out, 0 = none */
     bool report_ready;
     volatile uint16_t report_files;
     volatile uint16_t report_files_done;
@@ -429,6 +431,13 @@ bool detail_input_callback(InputEvent* event, void* context);
 
 /* --- app_history.c --- */
 
+/* What the report covers, up to now; 0 hours = all */
+typedef struct {
+    const char* name;
+    uint8_t hours;
+} ReportPeriod;
+#define REPORT_PERIODS 5
+extern const ReportPeriod report_periods[REPORT_PERIODS];
 void report_open(App* app);
 void report_close(App* app);
 void draw_report(Canvas* canvas, void* context);

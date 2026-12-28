@@ -280,10 +280,53 @@ static void report_remove(NetatmoReport* report, uint8_t pos) {
         (report->count - pos) * sizeof(report->modules[0]));
 }
 
+/* The same for a base (00 station 90 7E) and its modules (01 station 91 number), -1 for
+ * others */
+static int station_of(uint32_t id) {
+    const uint32_t mask = 0xff00ff00;
+    if((id & mask) != 0x00009000 && (id & mask) != 0x01009100) return -1;
+    return id >> 16 & 0xff;
+}
+
+/* Records of a base and all its modules together */
+static uint32_t station_records(const NetatmoReport* report, int station) {
+    uint32_t records = 0;
+    for(uint8_t i = 0; i < report->count; ++i) {
+        if(station_of(report->modules[i].id) == station) records += report->modules[i].records;
+    }
+    return records;
+}
+
+/* Stations with the most records first, each with its base and then its modules by
+ * number; others last. */
+static bool report_before(const NetatmoReport* report, uint32_t a, uint32_t b) {
+    const int station_a = station_of(a);
+    const int station_b = station_of(b);
+    if(station_a == station_b) return a < b;
+    if(station_a < 0 || station_b < 0) return station_b < 0;
+    const uint32_t records_a = station_records(report, station_a);
+    const uint32_t records_b = station_records(report, station_b);
+    return records_a != records_b ? records_a > records_b : station_a < station_b;
+}
+
+static void report_sort(NetatmoReport* report) {
+    for(uint8_t i = 0; i + 1 < report->count; ++i) {
+        uint8_t first = i;
+        for(uint8_t j = i + 1; j < report->count; ++j) {
+            if(report_before(report, report->modules[j].id, report->modules[first].id)) first = j;
+        }
+        if(first == i) continue;
+        const NetatmoReportModule module = report->modules[i];
+        report->modules[i] = report->modules[first];
+        report->modules[first] = module;
+    }
+}
+
 void netatmo_report_finish(NetatmoReport* report) {
     for(uint8_t i = report->count; i > 0; --i) {
         if(is_noise(&report->modules[i - 1])) report_remove(report, i - 1);
     }
+    report_sort(report);
 }
 
 void netatmo_report_overview(const NetatmoReport* report, NetatmoOverview* overview) {
