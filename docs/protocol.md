@@ -1,0 +1,416 @@
+# The Netatmo radio protocol
+
+What is known about the sub-GHz radio link between Netatmo base stations and their modules,
+for anyone who wants to write a receiver or to investigate further. It is unofficial, and
+there is no public documentation by Netatmo.
+
+Each statement has a mark for how sure it is:
+
+- **[C]** certain: measured or decoded many times, or compared with Netatmo's own values
+- **[L]** likely: several facts agree
+- **[G]** guess: a single hint
+- **[P]** published by others, not checked here (see [Sources](#11-sources))
+
+Most of it comes from one weather station (base hardware v5, firmware 300; one outdoor and two
+indoor modules with firmware 53; Europe, bought in 2022), recorded with a Flipper Zero in December
+2026. A heating system and published frames of other stations were compared with it.
+IDs in the examples are invented.
+
+Contents: [1 Overview](#1-overview) · [2 Radio](#2-radio-layer) · [3 Frame](#3-frame) ·
+[4 Addresses](#4-addresses) · [5 Timing](#5-timing) · [6 Weather](#6-weather-frames) ·
+[7 Heating](#7-heating-frames) · [8 Values](#8-from-raw-values-to-readings) ·
+[9 Receiver](#9-writing-a-receiver) · [10 Open questions](#10-open-questions) ·
+[11 Sources](#11-sources) · [12 Test frames](#12-test-frames)
+
+## 1. Overview
+
+- The base sends a short **poll** at a fixed interval. Every module answers in its own **time
+  slot**, either with a short **status** or with a **data** frame. [C]
+- Modules decide by themselves when to send data. The poll only gives the rhythm. [L]
+- No encryption, only a checksum. [C]
+- Weather stations and the heating system share radio, frame, addresses and slots, but use
+  another cycle length and other data. [C] for the frame, [L] for the slots
+
+## 2. Radio layer
+
+| Property | Value | |
+| --- | --- | --- |
+| Modulation | 2-FSK (GFSK in the FCC reports), bits sent directly (NRZ), highest bit first, no whitening | [C] |
+| Frequency, Europe | nominally 868.95 MHz; best reception at 868.99 MHz | [C] |
+| Frequency, US | 916.0 MHz; second channel for pairing, see below | [P] |
+| Deviation | about ±50 kHz works well; others measured ±38 and ±50 kHz | [C] / [P] |
+| Bit rate | about 100 kbit/s, see below | [C] |
+| Preamble | alternating bits, probably 4 bytes `AA` | [L] |
+| Sync word | 16 bits, differs between stations | [C] |
+
+**Chip.** Teardowns of 2016 name a TI CC110L in both the base and the outdoor module, with an
+STM32L in the module and an STM32F103 in the base. [P] The frame below is what this chip family
+does by itself: preamble, 16-bit sync word, length byte, CRC-16. A CC1101 fits well as a receiver.
+
+**Bit rate.** Sources give 97.6, 100 and 117.6 kbit/s. With a CC1101, 100.8 kbit/s was best:
+at 100.4 it lost, and at 101.4 it gained a bit in the long runs of zeros in data frames. Short
+frames also survive a wrong rate, so check the setting with data frames. The spectrum in the FCC report of
+the wind gauge has lines 50 kHz apart, which is what alternating bits at 100 kbit/s give. So the nominal rate
+is 100 kbit/s. [L]
+
+**Sync word.** Known values: `E712`, `8E4B`, `8C6E` [P] and one more here. All devices of a
+station use the same one. [C] How it is chosen is unknown: a CRC-16 of the station byte (section 4)
+was ruled out for every polynomial. A receiver can accept any sync word and rely on
+the checksum.
+
+**US channels and batteries** from the FCC test reports: [P]
+
+| Device | Year | Channels, MHz | Supply |
+| --- | --- | --- | --- |
+| Base and outdoor module NWS01 | 2012 | 916.0 | outdoor: 4 AAA |
+| Base and outdoor module NWS02 | 2013 | 916.0, 916.9 | outdoor: 3 V |
+| Rain gauge NWS02RG | 2014 | 916.0, 922.0 | 3 V |
+| Wind gauge NWA01 | 2015 | 916.0, 922.0 | 6 V |
+| Thermostat THM01, its gateway TPG01 | 2015 | 916.0 (gateway also 916.8) | 3 AAA |
+| Base and outdoor module NWS03 | 2016 | 916.0, 916.8 | outdoor: 3 V |
+| Thermostats THM02, OTM02, their gateways | 2020 | 916.0, 916.8 | 4.5 V |
+
+- The NWS03 reports call 916.0 MHz "Operating" and **916.8 MHz "Pairing"**. The second channel of the other devices
+  probably has the same use. [L]
+- So pairing in Europe probably also has its own frequency, which is unknown. [G]
+- The signal is 170 to 240 kHz wide (20 dB), so a receive filter of about 270 kHz fits.
+
+## 3. Frame
+
+```
+AA AA AA AA | sync (2) | LEN (1) | body (LEN bytes) | CRC (2)
+```
+
+- `LEN` counts the body only. [C]
+- **CRC-16**: polynomial `0x8005`, start `0xFFFF`, not reflected, no final XOR, over `LEN` and body,
+  high byte first. Over the whole frame including the CRC the result is 0. [C]
+- **Offsets in this document count from `LEN` = byte 0.**
+- Numbers are little-endian, except for the CRC and the ID as written here. [C]
+
+| LEN | From | Content | |
+| --- | --- | --- | --- |
+| `06` | module | status | [C] |
+| 4 + 2n | base | poll for n modules, e.g. `08`, `0A` | [C] |
+| `19` | outdoor, indoor | temperature, humidity | [C] |
+| `1E` | indoor | the same and CO2 | [C] |
+| `24` | indoor | the same as `19` and constants, rare | [C] |
+| `29` | indoor | the same as `1E` and constants | [C] |
+| `1F` | rain gauge | not decoded | [P], [L] |
+| `31` | wind gauge | wind and constants | [P] |
+| `36`, `39`, `3B` | heating devices | blocks, see section 7 | [C] length, [L] device |
+| `17` | heating base | poll with more data | [C] |
+
+A base with a single module polls with `06`, the length of a status frame, so look at the ID as well.
+
+## 4. Addresses
+
+The four ID bytes follow `LEN` and look like this in every station seen so far (four weather
+stations and two heating systems): [C] for the pattern, [L] for the meaning
+
+| Device | Byte 1 | Byte 2 | Byte 3 | Byte 4 |
+| --- | --- | --- | --- | --- |
+| Base | `00` | station | `90` | `7E` |
+| Module | `01` | station | `91` | module number, from `02` |
+
+- Module numbers are not always without gaps: one station has 02, 03, 04, 05 and 07. [P]
+- The number does not tell the type: 03 was an indoor module, a wind gauge and probably a
+  rain gauge in different stations. In the known sets 02 is the outdoor module. [C]
+- **The ID is not the serial number** in Netatmo's app (`h…` outdoor, `i…` indoor), nor
+  related to it or to the base's MAC address in any simple way (sums, XOR, common CRCs). [C] The base
+  probably assigns the ID at pairing, so it might change after pairing again. [G]
+- Only the station byte differs, so two stations can have the same IDs. The sync word helps
+  to tell them apart.
+
+## 5. Timing
+
+### Cycle and slots
+
+Weather station, measured over 40 minutes with 1 ms resolution: [C]
+
+| Event | Time in the cycle |
+| --- | --- |
+| Poll of the base | 0 |
+| Module 02 | 697 ms |
+| Module 03 | 738 ms |
+| Module 04 | 781 ms |
+| Next poll | **6408.7 ms** |
+
+- Times are the ends of frames as received. A slot is about 42 ms; data frames end about 3 ms later.
+- 378 of 380 polls were heard, all within 1.4 ms of the regular time. Modules were as precise.
+- rtl_433 users measured 6.41 s and 42 ms at another station. [P]
+- The FCC report of the first base (2012) shows a transmission every 6.408 s (read from a plot, about ±0.02 s), so the
+  cycle is the same since the first generation and in the US. [P] It lasted 2.4 ms there, about twice as long
+  as a poll here; the reason is unknown.
+- Every module sends in every cycle. In its data cycle, the data frame replaces the status.
+- **Heating:** the cycle is 10.760 s. The one device received for long answered about 0.7 s after its
+  poll, as module 02 does here (CSV times with 1 s resolution). [L]
+
+### Data frames of the weather modules
+
+- **Temperature and humidity:** every 8th cycle, 51.3 s. Each module has its own position among
+  the eight, which rarely changes. [C]
+- **CO2:** a pattern of 128 cycles, 13 min 40 s, with CO2 in cycles 0, 48 and 96. The gaps are 48, 48
+  and 32 cycles: 5:08, 5:08 and 3:25 minutes. Nearly all of about 480 gaps in five days fit. [C]
+- **Constants** (block `11`): once in 128 cycles, with the CO2 after the short gap, so `LEN` is `29`.
+  Seen 4 times in the 40 minutes. [L] `24` is probably the same frame when CO2 is missing. [G]
+- **Wind gauge:** data every 6 s, so in every cycle. [P] **Rain gauge:** about half of its frames are
+  long. [P]
+- **Heating:** the device received for long sent data in every cycle. [L]
+
+### Is data requested?
+
+No sign of it. [L]
+
+- The poll does not differ before data frames.
+- The outdoor module sent data on time in 5 cycles in which it reported not having heard the base.
+- No other transmission at a fixed time in the cycle was found, so no visible confirmation.
+- After 4 data frames that the base probably missed, there was no repeat, only the next regular one.
+
+What modules do while the base is off was not tested.
+
+## 6. Weather frames
+
+### Poll of the base
+
+```
+LEN | 00 station 90 7E | number, value | number, value | ... | CRC
+```
+
+One pair for each paired module. The value is `AA` nearly always. For the outdoor module it was `88` in
+33 of 378 polls, often several times in a short while. `88` probably means "not heard", as in
+byte 6 below. [L] rtl_433's sample has `B0` and `B1`, so it could be a level in dB (`AA` = -86,
+`B0` = -80). [G] Against it: `AA` stayed the same for three modules at different distances.
+
+### Status and data of modules
+
+| Byte | Content | |
+| --- | --- | --- |
+| 0 | `LEN` | [C] |
+| 1-4 | ID | [C] |
+| 5 | `7D` in all frames, heating too; only `00` in the published wind frame | meaning unknown |
+| 6 | how the module hears the base: signed, dB; `88` = -120 = not heard | [L] |
+| | *a status frame ends here* | |
+| 7-8 | battery, mV | [C] |
+| 9-16 | zeros | unknown |
+| 17 | firmware version; `35` = 53, as in Netatmo's app | [C] |
+| 18-21 | zeros | unknown, 21 perhaps block type `00` |
+| 22-23 | temperature, signed, 0.1 °C | [C] |
+| 24 | `01`, probably the block type of humidity | [L] |
+| 25 | humidity, % | [C] |
+| 26 | `0E`: CO2 follows (`1E`, `29`); or `11`: constants (`24`) | [C] |
+| 27-30 | raw CO2, 32 bits | [C] |
+| 31 | `11`: constants follow (`29`) | [C] |
+| 32-41 | constants, 10 bytes | unknown |
+
+**Blocks.** From about byte 21 the frame looks like a list of blocks: a type byte and data of a
+length that is fixed for each type: [L]
+
+| Type | Bytes | Content |
+| --- | --- | --- |
+| `00` | 2 | temperature [G] |
+| `01` | 1 | humidity |
+| `02` | 8 | wind |
+| `0E` | 4 | raw CO2 |
+| `11` | 10 indoor, 16 wind gauge | constants of the module |
+
+**Constants of indoor modules.** Read as 32, 32 and 16 bits, two modules had about 164000 and 171000,
+twice about 18.17 million (3000 apart), and 10051 and 10040. They never change and are not the serial number. The first is about as
+large as raw CO2 values and the third close to 10000, so perhaps they are calibration data of the CO2
+sensor. [G] The outdoor module never sends them.
+
+**Outdoor or indoor?** The frame does not say. Two cells or four can be told apart by the voltage (limit
+here: 3.5 V). Only the first outdoor module (2012) has four cells. CO2 or constants mean indoor.
+
+### Wind gauge, `31` [P]
+
+| Byte | Content |
+| --- | --- |
+| 7-8, 17 | battery (four cells), firmware |
+| 24 | `02`, block type of wind [L] |
+| 25-26, 27-28 | two components along 315°, signed, 0.1 km/h |
+| 29-30, 31-32 | two components along 45°, the same |
+| 33 | `11`: constants [L] |
+| 34-49 | four 32-bit numbers, 2760590, 2760590, 2731623 and 2731972 in the only sample |
+
+```
+a = b25 + b27,  b = b29 + b31        (signed 16-bit numbers)
+speed     = sqrt(a² + b²) * 0.05 km/h
+direction = atan2(b, a) + 315°, modulo 360°
+```
+
+How gusts are sent is not known.
+
+### Rain gauge, `1F`
+
+One rtl_433 user has a station with a rain gauge and saw long frames from an ID that is probably the gauge. The
+published bits have errors, so none passes the checksum. What can be read, with `??` for uncertain bytes:
+
+```
+1F 01 station 91 03 7D ?? ?? 09 00 .. 00 ?? 00 .. 00 ?? ?? ?? | CRC
+```
+
+- `1F` is 6 more than `19`. The battery looks like about 2.3 V, which fits the 3 V supply in the FCC report. [L]
+- It did not rain, so the counter was probably zero. rtl_433 is waiting for recordings with rain.
+- Netatmo's gauge is a tipping bucket, so a count of tips is to be expected. [G]
+
+## 7. Heating frames
+
+From two systems heard by chance, so the devices themselves are not confirmed. Length `39`: 150 frames of one
+device. `36` and `3B`: two and one frames of two devices of one system. All fit this structure to the last
+byte. [C]
+
+| Byte | Content |
+| --- | --- |
+| 0-6 | as in weather frames, also `7D` and link |
+| 7-8 | `FF 00`; weather modules have the battery here |
+| 9- | blocks: type, **length**, data |
+
+Unlike in weather frames, each block has a length byte. The clock is the easiest way to recognise them.
+
+| Block | Length | In frame | Content |
+| --- | --- | --- | --- |
+| `0D` | 8 | all | clock, see below [C] |
+| `0E` | 19 | `36`, `3B` | main values, see below |
+| `0E` | 16 | `39` | main values of another model, see below |
+| `1F` | 9, 10 | `39`, `3B` | constant in `39`, perhaps an identifier [G] |
+| `22` | 8 | `39` | bytes 3-4: 4153 to 4157, battery in mV [L]; the rest constant |
+| `29` | 13 | `36` | unknown |
+| `30` | 6 | `3B` | unknown; bytes 1-2 = 3079, a battery of two cells? [G] |
+
+**Clock `0D`:** bytes 0-3 Unix time (UTC), 4 second, 5 minute, 6 hour in local time, 7 weekday (0 = Sunday). [C]
+
+**`0E` with 19 bytes** (offsets within the data):
+
+| Byte | Content |
+| --- | --- |
+| 0 | `03` |
+| 5-6 | current temperature, 0.1 °C [L] |
+| 7-8, 17-18 | the same number twice: 2132 and 1984 in the two devices; temperature in 0.01 °C? [G] |
+| 9-10 | target temperature, 0.1 °C [L] |
+| 11-12 | 255, 240: unknown |
+| 13 | 0 and 100: percentage, valve position or heating demand? [G] |
+| 14-16 | `10 57 00`: unknown |
+
+These two are likely radiator valves.
+
+**`0E` with 16 bytes:** `00 82 00 12 82 00 15 00 14 00 00 00 00 16 xx 00`. For hours only `xx` changed, from 81 to 61.
+Its base sent the number 81 as well, so this is a setting or state from the base. [L] No current temperature
+was found. The device is a thermostat or another valve model; its about 4.15 V would suit the three cells of
+the thermostat better than the two of a valve.
+
+**Longer poll `17`** of that base, seen once:
+
+```
+.. | 02 AA | 20 04 51 00 00 00 | 09 67 00 00 00 22 09 00 00 00 FF
+```
+
+After the usual pair comes probably a block of type `20`, length 4, value `51` = 81. The rest does not fit
+this pattern. In heating, a base therefore sends data to its devices in the poll. [L]
+
+## 8. From raw values to readings
+
+- **Battery:** Netatmo's app matched 4.2 V = 0 % and 6.0 V = 100 %, linear, for four cells, and half of it for two.
+  [L] Older decoders showed twice the outdoor voltage by mistake.
+- **CO2:** the raw value falls when CO2 rises, and each module has another offset. With one known pair:
+
+  ```
+  ppm = (known_ppm + 2000) * exp(-0.0000451 * (raw - known_raw)) - 2000
+  ```
+
+  Found by fitting. Typically 25 to 45 ppm off Netatmo's values between 500 and 1900 ppm. The base probably does
+  the real calculation, with calibration it keeps for each module. [L]
+- **Link levels:** Home Assistant uses -90, -76 and -60 dB as limits for low, medium, high and full. [P]
+- **Not sent by modules:** pressure and noise, which the base measures itself. The base's own readings do not appear
+  on the radio. [C]
+
+## 9. Writing a receiver
+
+1. Tune to 868.99 MHz, 2-FSK, ±50 kHz, 100.8 kbit/s, filter about 270 kHz.
+2. Do not wait for a certain sync word. Look at every bit position for 12 to 16 preamble bits, any 16 bits,
+   and a plausible `LEN`, then check the CRC. Known lengths first.
+3. Once a station's sync word is known, accept it also with less preamble and other lengths.
+4. A 16-bit CRC lets noise pass now and then. Ignore impossible values, and new IDs until heard twice.
+5. Data frames have long runs of zeros, where receivers lose a bit. If the CRC fails, insert a single zero into
+   each long run and test again.
+6. Keep automatic frequency correction off, as these runs pull it away.
+7. With the cycle known, a receiver can sleep between the slots, and longer gaps can be recognised as lost frames.
+
+CC1101 registers that work are in [`app_radio.c`](../app_radio.c), the decoder in
+[`netatmo_protocol.c`](../netatmo_protocol.c). The latter has no Flipper code and also runs on a PC.
+
+rtl_433 has a decoder as well (`netatmo_thw.c`). To see the bits of unknown frames with it:
+
+```bash
+rtl_433 -f 868.95M -s 1024k -R 0 -X 'n=netatmo,m=FSK_PCM,s=10,l=10,r=800,preamble=aaaa'
+```
+
+(From the example in rtl_433, with 10 µs for 100 kbit/s; not tried here.)
+
+## 10. Open questions
+
+| Question | What would help |
+| --- | --- |
+| Rain gauge frame | clean `1F` frames before and after a known amount of rain |
+| Wind gusts, wind constants | frames of a real gauge with Netatmo's values |
+| Valve and thermostat values | frames of a known device while its target changes |
+| Byte 5 (`7D` or `00`), bytes 9-16, 18-21 | frames of other models and firmware versions |
+| Value in the poll (`AA`) | moving a module far away and back while recording |
+| Constants of indoor modules | more modules, with their serial numbers and CO2 offsets |
+| Origin of sync word and station byte | both for more stations, with their MAC addresses |
+| Pairing: frames, and the frequency in Europe | wide recording while adding a module |
+| Module without base, firmware updates | recording with the base unplugged, or during an update |
+| US station in practice | any recording |
+| Outdoor module of 2012 with four cells | any recording |
+| Signals at +115 kHz seen by an rtl_433 user | a recording over a wider band |
+
+Probably not Netatmo, although the CRC is right: frames of length `0C` and `14` with `0B` as second or third ID
+byte, no `7D` and another ID pattern. The CRC is common, so other brands can pass it.
+
+## 11. Sources
+
+- Own recordings, compared with Netatmo's app and data exports.
+- rtl_433: [decoder](https://github.com/merbanan/rtl_433/blob/master/src/devices/netatmo_thw.c),
+  [pull request 3396](https://github.com/merbanan/rtl_433/pull/3396) (first version, wind),
+  [issue 3649](https://github.com/merbanan/rtl_433/issues/3649) (other sync words, slots, rain gauge).
+- Teardowns by Fictiv: [outdoor module](https://www.fictiv.com/teardowns/netatmo-weather-station-teardown-part-1-outdoor-module),
+  [base](https://www.fictiv.com/teardowns/netatmo-weather-station-teardown-part-2-indoor-module).
+- FCC test reports: base [2012](https://fccid.io/N3A-NWS01IN/Test-Report/DXX-Report-1733778) (cycle on page 18),
+  [2013](https://fccid.io/N3A-NWS02IN/Test-Report/Test-Report-1932384),
+  [2016](https://fccid.io/N3A-NWS03IN/Test-Report/Test-Report-3148408); outdoor module
+  [2012](https://fccid.io/N3A-NWS01OUT/Test-Report/Test-Report-1710772),
+  [2013](https://fccid.io/N3A-NWS02OUT/Test-Report/Test-Report-1932310),
+  [2016](https://fccid.io/N3A-NWS03OUT/Test-Report/Test-Report-3149064);
+  [rain gauge](https://fccid.io/N3A-NWS02RG/Test-Report/TEST-REPORT-2258197);
+  [wind gauge](https://fccid.io/N3A-NWA01/Test-Report/Test-Report-2573951); thermostat
+  [2015](https://fccid.io/N3A-THM01/Test-Report/Test-Report-2590205),
+  [2020](https://fccid.io/N3A-THM02/Test-Report/Test-Report-5046454); all [Netatmo filings](https://fccid.io/N3A).
+  Schematics and descriptions of operation are not public.
+- [Home Assistant](https://github.com/home-assistant/core/blob/dev/homeassistant/components/netatmo/sensor.py): link levels.
+
+No other description of this protocol was found, and none at all for the heating devices.
+
+## 12. Test frames
+
+From `LEN` to CRC, all with a correct checksum.
+
+Based on own recordings, with invented IDs, constants and times, and the CRC calculated again:
+
+| Frame | Meaning |
+| --- | --- |
+| `0A0012907E02AA03AA04AA1F15` | poll for modules 02, 03, 04 |
+| `06011291027DAA78FB` | status of module 02, link -86 dB |
+| `19011291027DAA5F0A000000000000000035000000003500015CDD07` | outdoor: 5.3 °C, 92 %, 2655 mV, firmware 53 |
+| `1E011291037DB5991500000000000000003500000000C90001380E1E6202005C3D` | indoor: 20.1 °C, 56 %, 5529 mV, raw CO2 156190 |
+| `29011291037DB3831500000000000000003500000000B20001350E7D6802001111223344556677880102AA82` | indoor: 17.8 °C, 53 %, 5507 mV, raw CO2 157821, constants |
+| `39011291027DB9FF000E10008200128200150014000000001651000D080000006B200809051F0900112233445566778822080250023B101B0000CE46` | heating device, clock 2026-11-20 08:08:32 UTC, 09:08:32 local |
+| `170012907E02AA20045100000009670000002209000000FF2FF6` | longer poll of a heating base |
+
+Published by rtl_433 or its users:
+
+| Frame | Meaning |
+| --- | --- |
+| `08005A907E02B003B18003` | poll for modules 02 and 03 |
+| `06018491047DB14249` | status, sync word `8C6E` |
+| `0601FE91027D88D714` | status, base not heard, sync word `8E4B` |
+| `19015A91027DAD570D0000000000000000350000000076000158693C` | outdoor: 11.8 °C, 88 %, 3415 mV |
+| `31015A910300BF161800000000000000001B000000000000022900E4FFD2FFF0FF118E1F2A008E1F2A0067AE2900C4AF2900A152` | wind; byte 5 is `00` here |

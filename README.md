@@ -163,7 +163,8 @@ AA AA .. | sync (2) | LEN (1) | payload (LEN bytes) | CRC (2)
 
 2-FSK, about ±50 kHz deviation, no encryption. CRC-16 (polynomial `0x8005`, init
 `0xFFFF`) over LEN and payload, high byte first. Offsets count from the LEN byte;
-numbers are little-endian.
+numbers are little-endian. This is a summary; [docs/protocol.md](docs/protocol.md) has all that
+is known, with timing, heating devices, open questions and test frames.
 
 | Frame | LEN | Content |
 | --- | --- | --- |
@@ -171,7 +172,7 @@ numbers are little-endian.
 | module status | `06` | nothing else |
 | outdoor, indoor | `19` | 7-8 battery (mV), 17 firmware, 22-23 temperature (signed, 0.1 °C), 25 humidity % |
 | indoor with CO2 | `1E` | as above, 27-30 raw CO2 |
-| indoor, rare | `24` | as `19`, then block `11` with 10 bytes of unknown meaning that never change |
+| indoor with constants | `29`, `24` | as `1E` or (rare) `19`, then block `11` with 10 bytes of unknown meaning that never change |
 | wind | `31` | 7-8 battery (mV), 17 firmware, 25-28 two 315° components, 29-32 two 45° components (signed, 0.1 km/h) |
 | base request | `08` | 1-4 base ID, then pairs of module number and a value of unknown meaning |
 
@@ -183,8 +184,8 @@ Found by testing or inferred, so not certain:
 - **Bit rate**: sources give 97.6, 100 and 117.6 kbit/s. The test station works best
   at 100.8 kbit/s and 868.99 MHz. The app starts there and then tries the others.
 - **Indoor or outdoor**: both send the same frame. A battery below 3.5 V
-  means outdoor: two cells instead of four. Older outdoor modules have four
-  cells, so the app probably shows them as indoor ones (untested).
+  means outdoor: two cells instead of four. The first outdoor module (2012)
+  has four cells, so the app probably shows it as an indoor one (untested).
 - **Base or module**: the first ID byte is `00` for a base and `01` for a module.
 - **CO2**: `ppm = (known_ppm + 2000) * exp(-0.0000451 * (raw - known_raw)) - 2000`.
   With a good reference point it is typically 25 to 45 ppm off Netatmo's values
