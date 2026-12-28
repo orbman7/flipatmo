@@ -2,149 +2,200 @@
 
 ![App icon](icon.png)
 
-An unofficial app that receives the modules of a **Netatmo Weather Station** on
-869.0 MHz with the Flipper's internal radio. It never transmits.
+An unofficial app that receives the modules of a **Netatmo Weather Station** with the Flipper's
+internal radio, without the internet, an account or extra hardware. It only listens and never
+transmits.
+
+- Shows **temperature, humidity, CO2 and wind**, with battery and link of each module.
+- Saves the readings as **CSV files**, and shows **trends** and a **history report** from them.
+- Works as a **display**: a [screensaver](#screensaver) shows the values in large digits.
+- Helps to **locate a module**, and to find out which one has a bad link to its base station.
+- Warns about a **high CO2 level** on the screen and with a beep.
+
+The radio protocol, as far as it is known, is documented in [docs/protocol.md](docs/protocol.md).
 
 | Device | Shown |
 | --- | --- |
-| Outdoor module | temperature, humidity |
-| Additional indoor module | temperature, humidity, CO2 (needs [calibration](#co2-calibration)) |
-| Wind gauge | speed, direction, highest value |
-| Base station | its modules |
-| Radiator valve (experimental) | room and target temperature, demand for heat, opening |
-| Thermostat (experimental) | target temperature |
+| Outdoor module | temperature, humidity, battery |
+| Additional indoor module | temperature, humidity, CO2 (after a [calibration](#co2-calibration)), battery |
+| Wind gauge | speed, direction, highest speed received, battery |
+| Base station | its modules, and how well it hears them, but **not its own readings** |
+| Radiator valve (experimental) | room and target temperature, demand for heat, opening, battery |
+| Thermostat (experimental) | target temperature, battery |
 | Others, e.g. rain gauge | raw bytes, as their format is unknown |
 
-The base station sends its own readings over Wi-Fi, so the app cannot receive them.
+The base station, which is also the main indoor unit, sends its own temperature, CO2, noise and
+pressure over Wi-Fi, so the app cannot receive them.
 
-Tested with Unleashed 098, one station and three modules. The wind gauge was only
-tested with a published frame.
+Tested with Unleashed 098 and one station with an outdoor and two indoor modules, in Europe
+(869.0 MHz). The wind gauge was only tested with a published frame.
 
 ## Usage
 
 Copy the `.fap` file from
-[Releases](https://github.com/orbman7/flipper-netatmo-weather/releases) (official
-firmware and Unleashed) to `apps/Sub-GHz/` on the SD card. For other firmware,
-[build it yourself](#build-and-test). The first readings can take a few minutes.
+[Releases](https://github.com/orbman7/flipper-netatmo-weather/releases) (for the official
+firmware and Unleashed) to `apps/Sub-GHz/` on the SD card. For other firmware, [build it
+yourself](#build-and-test).
+
+Devices appear in the list by themselves, also those of neighbours. Until its first reading
+arrives, which can take a few minutes, a module shows `waiting`. The app only receives and saves
+while it is open.
 
 | Control | Action |
 | --- | --- |
 | Up/Down | Select a device |
-| Right (list) | Next screen: temperature, CO2, [locate module](#locate-module), module status |
+| Right (list) | Next screen: temperatures, CO2 overview, [locate module](#locate-module), module status |
 | Left (list) | Previous screen; from the first one, [Config](#config) |
-| OK / Back | Open details / go back |
-| Right / Left (details) | [Trends](#trends-and-history) / [CO2 calibration](#co2-calibration) of an indoor module |
-| OK (trends) | Change the period |
-| Hold OK (list) | Clear the list |
+| OK (list) | Open the details of the device |
+| Right (details) | Open its [trends](#trends-and-history), where OK changes the period from 1 to 24 hours |
+| Left (details) | Open the [CO2 calibration](#co2-calibration) of an indoor module |
+| Back | Go back; in the list, close the app after a question |
+| Hold OK (list) | Clear the list; saved readings stay |
 | Hold OK (details) | [Name, remove or block](#names-and-blocked-devices) the device |
 
-Signs in the list:
+Each base station is followed by its modules. The letter before an ID is the type: `O` outdoor,
+`I` indoor, `W` wind, `B` base, `V` valve, `T` thermostat, `M` module without a reading yet, `?`
+unknown. Other signs:
 
-- `O` outdoor, `I` indoor, `W` wind, `B` base, `V` valve, `T` thermostat, `M` module
-  without a full reading yet, `?` unknown.
-- Small clock: older than 15 minutes (CO2: 20 minutes).
-- Heartbeat line: a frame has just arrived. Envelope: a long one, such as a reading.
-- Warning sign: module and base did not always hear each other in the last 7 minutes.
-- Arrow down: base to module. Arrow up: module to base.
+- Small clock: the value is older than 15 minutes (CO2: 20 minutes).
+- Heartbeat line: a short frame has just arrived. Envelope: a long one, such as a reading.
+- Warning sign (*Module status*): module and base missed each other at least once in the last 7
+  minutes or so.
 
-The detail page shows how well the module hears its base (arrow down, in dB), and how many of
-its last answers the base heard (arrow up, in %). The signal at the Flipper is at the
-bottom, next to the dish.
+### Link between module and base
+
+A base station polls its modules every 6.4 seconds, and each one answers. Both report what they
+missed:
+
+- **Arrow down**, base to module: how well the module hears its base, on the detail page in dB.
+- **Arrow up**, module to base: how many of the module's last answers the base heard, in %.
+
+The signal in dBm, next to the dish on the detail page, is something else: how well **the
+Flipper** hears the device.
 
 ### Heating systems
 
-Experimental: the format was worked out from unknown systems nearby and never compared with
-the Netatmo app. In the list, a valve shows the temperature of its room and the target, such as `20.5C >21.0`.
+Experimental: the format was worked out from unknown systems nearby and never compared with the
+Netatmo app. In the list, a valve shows the temperature of its room and the target, such as
+`20.5C >21.0`, and a base station of a heating system the number of its modules, such as `9
+heating`.
 
 ### Locate module
 
-The longer the bar, the closer the device probably is; the arrow marks the strongest signal.
-Walk slowly, as a new position can take half a minute to show.
+The bar shows how strong the signal of each device is at the Flipper: the longer, the closer it
+probably is. The arrow marks the strongest one. Walk slowly, as a new position can take half a
+minute to show. The bar is empty if the device was not heard for 30 seconds.
 
 ### Names and blocked devices
 
-A name has up to 12 characters; hold `_` on the keyboard for a space. A blocked device, for
-example a neighbour's module, is no longer shown or saved. Config unblocks it.
+A name of up to 12 characters replaces the ID on the screens, but not in the CSV files. Hold `_`
+on the keyboard for a space.
+
+*Remove* takes a device off the list until its next signal. *Block* does so for good, for
+example with a neighbour's module: it is no longer shown or saved, until you unblock it in
+Config.
 
 ### Config
 
 - **Temperature**: °C or °F. CSV files always use °C.
-- **Frequency**: `EU 868`, or `US 916`, which is **experimental and has never received a
-  real station**; reports are welcome.
-- **CO2 calib.**: see [CO2 calibration](#co2-calibration).
-- **CO2 alert ppm**, **CO2 beep**: highlight high values, and beep for each one.
-- **Screensaver**: starts after 30 s, 1 or 2 minutes, or never.
+- **Frequency**: `EU 868` (869.0 MHz), or `US 916`, which is **experimental and has never
+  received a real station**; reports are welcome.
+- **CO2 calib.**: choose an indoor module, OK opens its [calibration](#co2-calibration).
+- **CO2 alert ppm**: values from this level on are highlighted, 1600 by default.
+- **CO2 beep**: beeps for each value received at or above that level. On by default.
+- **Screensaver**: starts after 30 seconds, 1 (default) or 2 minutes without a key press, or
+  never.
 - **Hide bases**: neither shows nor saves base stations.
-- **Blocked**: OK unblocks the shown device.
-- **History report**: choose the period, OK opens it.
-- **Purge after**: deletes CSV files and calibrations older than this, now and at each start. Off by default.
-- **Delete history**: deletes all CSV files and calibrations, but not settings, names and blocked devices.
+- **Blocked**: choose a blocked device, OK unblocks it.
+- **Purge after**: deletes CSV files and calibrations older than this, now and at each start.
+  Off by default.
+- **History report**: choose the period, OK opens the [report](#trends-and-history).
+- **Delete history**: deletes all CSV files and calibrations, but not settings, names and
+  blocked devices.
 
 ### Screensaver
 
 **Tip:** leave the app on *Locate module* to use the Flipper as a display for the nearest
-device. Carry it to another room, and it switches to the device there by itself, usually
-within 20 seconds.
+device. Carry it to another room, and it switches to the device there by itself, usually within
+20 seconds.
 
-The screensaver depends on the screen:
+It starts from the list and the detail page, and any key ends it. What it shows depends on that
+screen:
 
-- **Temperatures**: average outdoor temperature, or indoor without any outdoor module.
-- **CO2 overview**: the highest CO2 level.
-- **Locate module**: values of the nearest device; for a base, averages of its modules.
-- **Module status**: battery and link of the nearest module; for a base, the lowest values of its modules.
-- **Details**: values of that device.
+- **Temperatures**: average of all outdoor modules, or of the indoor ones if there is no outdoor
+  module.
+- **CO2 overview**: the highest CO2 level of all calibrated modules.
+- **Locate module**: all values of the nearest device; for a base station, the averages of its
+  modules. It does not start while two devices are about equally near.
+- **Module status**: battery and link of the nearest module; for a base station, the lowest
+  values among its modules.
+- **Details**: all values of that device, however far away.
 
-ø marks an average, and a flame the demand for heat. A high CO2 level takes turns with the
-other values, white on black.
+ø marks an average of several modules, and a flame the demand for heat of the valves. A CO2
+level above the alert takes turns with the other values, white on black. Old values are not
+shown; without any recent one, the screensaver ends.
 
 ### Saved readings
 
-While the app is open, it saves readings to one CSV file per day in
-`/ext/apps_data/netatmo_weather/`.
+Each reading is a row in the CSV file of the day, in `/ext/apps_data/netatmo_weather/` on the SD
+card. The first line of the file names the columns. Two kinds of devices send too often to save
+everything:
 
-- **Base stations**: a row every 10 minutes, or sooner after missed polls, such as
-  `02 03 cycle 6.409s M>B 02:12 of 94 B>M 02:3/80 03:0/85`: its modules, the time between
-  polls (heating systems: 10.76 s), and what was missed. Here the base did not hear module 02 in 12 of 94
-  polls, and module 02 had not heard the base in 3 of 80 frames. `value` and `data` are other content of the
-  polls, mostly of unknown meaning.
-- **Valves and thermostats**: changes only, but at least one row every 5 minutes. The last column has
-  target, opening, demand and the whole frame.
+- **Valves and thermostats**: changes only, but at least one row every 5 minutes. The last
+  column has target, opening, demand and the whole frame.
+- **Base stations**: a row every 10 minutes, or sooner after missed polls, with a last column
+  such as `02 03 cycle 6.409s M>B 02:12 of 94 B>M 02:3/80 03:0/85`. Its modules are 02 and 03,
+  the last two digits of their IDs. It polls every 6.409 seconds (heating systems: about 10.76).
+  Since the last row, it did not hear module 02 in 12 of 94 polls (`M>B`, module to base), and
+  module 02 had not heard the base in 3 of 80 frames (`B>M`). `value` and `data` are other
+  content of the polls, mostly of unknown meaning.
 
 ### Trends and history
 
-**Trends** show the latest value with the lowest and highest one. Dots bridge a time without
-data. For a valve, the dashed line is the target and the low graph the opening. For a base,
-there is a graph of missed answers for each module, with the average and highest share, and
-for heating systems the average demand for heat. Right shows more modules.
+Both are made from the CSV files, so they only cover times when the app was open.
 
-The **history report** starts with an overview. Up/Down changes the device, Right/Left the page:
-records and strongest signal, highest, lowest and average values, missed answers, and CO2 calibration.
+**Trends** show one device over the last 1 to 24 hours: the latest value in large digits, the
+lowest and highest one in small ones. Dots bridge a time without data. For a valve, the dashed
+line is the target and the low graph below it the opening.
 
-Missed answers need the rows of the base, so not *Hide bases*.
+The trends of a **base station** show how reliable its links are: for each module the share of
+missed answers, both directions together, with the average and the highest share. For a heating
+system, the average demand for heat of its valves comes first. Right shows more modules.
+
+The **history report** covers the period chosen in Config. It starts with an overview; Up/Down
+changes the device and Right/Left the page: records and strongest signal, then the highest,
+average and lowest value of each kind and when they were received, missed answers, and the CO2
+calibration.
+
+Missed answers come from the rows of the base station, so they are not recorded with *Hide
+bases*.
 
 ### CO2 calibration
 
-Modules send CO2 as a raw number, so each one needs a reference point:
+Modules send CO2 as a raw number, and the list shows it as `raw` until you give the app a
+reference point. Do this once for each indoor module, in Config or with Left on its detail page:
 
-- **Enter ppm value** (more accurate): the current value from the Netatmo app. It works best
-  while the level is steady.
+- **Enter ppm value** (more accurate): type the current value of that module from the Netatmo
+  app. It works best while the level is steady.
 - **Fresh air (420 ppm)**: takes the lowest level of the last 7 days as fresh air. Air the room
-  well for at least 15 minutes before, while the app is open; otherwise all values will be much too low.
+  well for at least 15 minutes before, while the app is open; otherwise all values will be much
+  too low.
 
-The app repeats the calibration by itself when values fall below 420 ppm, and after 7 days if the
-room was aired.
-Typically it is 25 to 45 ppm off Netatmo's values.
+After that, the app repeats the calibration by itself: when values fall below 420 ppm, and after
+7 days if the room was aired. With a good reference point, values are typically 25 to 45 ppm off
+those of Netatmo.
 
 ## Protocol
 
-2-FSK at about 100 kbit/s, no encryption. Each module answers its base every 6.4 seconds and
-sends its readings every few minutes. [docs/protocol.md](docs/protocol.md) has all that is known: frames,
+2-FSK at about 100 kbit/s, no encryption. Each module answers the polls of its base and adds its
+readings every few minutes. [docs/protocol.md](docs/protocol.md) has all that is known: frames,
 timing, heating devices, open questions and test frames.
 
 ## Receiver design
 
 The sync word differs per station, so the CC1101 delivers a continuous bit stream and
-`netatmo_stream_feed()` looks for frames at every bit position. When changing `app_radio.c`:
+`netatmo_stream_feed()` looks for frames at every bit position. For developers, when changing
+`app_radio.c`:
 
 - Do not log or wait in the receiver thread: the FIFO overflows after 5 ms.
 - Keep automatic frequency correction off: long runs of zeros drag it off the carrier.
@@ -152,8 +203,8 @@ The sync word differs per station, so the CC1101 delivers a continuous bit strea
 
 ## Build and test
 
-Needs [ufbt](https://github.com/flipperdevices/flipperzero-ufbt) with the SDK that
-matches your firmware's API version. Releases use the official SDK 1.5.1 (API 88.2).
+Needs [ufbt](https://github.com/flipperdevices/flipperzero-ufbt) with the SDK that matches your
+firmware's API version. Releases use the official SDK 1.5.1 (API 88.2).
 
 ```bash
 ufbt          # build into dist/
@@ -166,16 +217,16 @@ gcc -std=gnu11 -Wall -Wextra -Werror -O1 -o /tmp/test_history \
     netatmo_history.c netatmo_protocol.c tests/test_history.c -lm && /tmp/test_history
 ```
 
-`netatmo_*` files other than `netatmo_weather.c` do not depend on the Flipper. `log info` on the USB
-command line shows received frames as hex.
+`netatmo_*` files other than `netatmo_weather.c` do not depend on the Flipper. `log info` on the
+USB command line shows received frames as hex.
 
 ## Credits and license
 
-Based on the [Bresser Weather app](https://github.com/vindolin/flipperzero-bresser-weather)
-by Thomas Schüßler (vindolin), version 1.0 from its
-[earlier repository](https://github.com/vindolin/Flipper-Bresser-App-sha256-archive).
-The payload format comes from `netatmo_thw.c` by Klaus Peter Renner in
+Based on the [Bresser Weather app](https://github.com/vindolin/flipperzero-bresser-weather) by
+Thomas Schüßler (vindolin), version 1.0 from its [earlier
+repository](https://github.com/vindolin/Flipper-Bresser-App-sha256-archive). The payload format
+comes from `netatmo_thw.c` by Klaus Peter Renner in
 [rtl_433](https://github.com/merbanan/rtl_433); this is an independent implementation.
 
-MIT, see [LICENSE](LICENSE). Netatmo is a trademark of its owner; this project is not
-affiliated with it.
+MIT, see [LICENSE](LICENSE). Netatmo is a trademark of its owner; this project is not affiliated
+with it.
