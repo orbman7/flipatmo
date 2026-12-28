@@ -287,6 +287,43 @@ int main(int argc, char** argv) {
         assert(!strcmp(pretty, "01 Dec 2026 23:59"));
     }
 
+    /* A valve: target and opening from the last column, also if the line is cut behind them */
+    {
+        char line[] = "2026-12-28 12:00:00,01129103,Valve,20.6,,,,,,3000,-80,-90,"
+                      "target 21.5 open 20 valve 24.0 demand 100 state 10 number 87 data 25";
+        assert(netatmo_record_parse(line, &r) && r.kind == NetatmoKindValve && r.rssi == -90);
+        assert(r.value[NetatmoMetricTemp] == 206 && r.value[NetatmoMetricTarget] == 215);
+        assert(r.value[NetatmoMetricOpen] == 200 && r.metrics & 1 << NetatmoMetricOpen);
+        line[strlen(
+            "2026-12-28 12:00:00,01129103,Valve,20.6,,,,,,3000,-80,-90,target 21.5 open 2")] = 0;
+        assert(netatmo_record_parse(line, &r) && !(r.metrics & 1 << NetatmoMetricOpen));
+        assert(r.metrics & 1 << NetatmoMetricTarget);
+
+        static NetatmoTrend valve;
+        netatmo_trend_init(&valve, r.id, r.time - 1800, 3600);
+        netatmo_trend_add(&valve, &r);
+        assert(!netatmo_trend_target(&valve, 44, &r.value[0]));
+        assert(netatmo_trend_target(&valve, 45, &r.value[0]) && r.value[0] == 215);
+        assert(netatmo_trend_target(&valve, 89, &r.value[0]) && r.value[0] == 215);
+        r.time -= 2000;
+        r.value[NetatmoMetricTarget] = 180;
+        netatmo_trend_add(&valve, &r);
+        assert(netatmo_trend_target(&valve, 0, &r.value[0]) && r.value[0] == 180);
+    }
+
+    /* A single record without values: noise, but not from a thermostat */
+    {
+        static NetatmoReport single;
+        assert(netatmo_record_parse(
+            "2026-12-28 12:00:00,01129104,Thermostat,,,,,,,4154,-80,-90,number 81 data 2E", &r));
+        netatmo_report_add(&single, &r);
+        r.id++;
+        r.kind = NetatmoKindOther;
+        netatmo_report_add(&single, &r);
+        netatmo_report_finish(&single);
+        assert(single.count == 1 && single.modules[0].kind == NetatmoKindThermostat);
+    }
+
     /* Trend */
     static NetatmoTrend trend;
     netatmo_trend_init(&trend, 7, 1000, 3600);

@@ -36,6 +36,8 @@ void draw_fitted(Canvas* canvas, uint8_t x, uint8_t y, uint8_t width, const char
     canvas_draw_str(canvas, x, y, part);
 }
 
+static void draw_tiny(Canvas* canvas, uint8_t x, uint8_t y, const char* text);
+
 static char kind_char(NetatmoKind kind) {
     switch(kind) {
     case NetatmoKindOutdoor:
@@ -46,6 +48,10 @@ static char kind_char(NetatmoKind kind) {
         return 'W';
     case NetatmoKindBase:
         return 'B';
+    case NetatmoKindValve:
+        return 'V';
+    case NetatmoKindThermostat:
+        return 'T';
     case NetatmoKindOther:
         return '?';
     default:
@@ -64,6 +70,12 @@ static void format_db(int value, char* out, size_t size) {
 static void format_temp(const NetatmoReading* data, bool fahrenheit, char* out, size_t size) {
     float value = fahrenheit ? netatmo_fahrenheit(data->temp_c) : data->temp_c;
     snprintf(out, size, "%.1f%c", (double)value, fahrenheit ? 'F' : 'C');
+}
+
+/* Without the unit */
+static void format_tenths(int16_t celsius, bool fahrenheit, char* out, size_t size) {
+    float value = celsius * 0.1f;
+    snprintf(out, size, "%.1f", (double)(fahrenheit ? netatmo_fahrenheit(value) : value));
 }
 
 static void format_temp_hum(const NetatmoReading* data, bool fahrenheit, char* out, size_t size) {
@@ -135,6 +147,17 @@ static void
                 "%.0fkm/h %s",
                 (double)data->wind_kmh,
                 wind_dir_cardinal(data->wind_dir_deg));
+        } else if(data->kind == NetatmoKindValve) {
+            /* room > target */
+            char room[10], target[10];
+            format_temp(data, fahrenheit, room, sizeof(room));
+            room[strlen(room) - 1] = '\0';
+            format_tenths(data->valve.target, fahrenheit, target, sizeof(target));
+            snprintf(out, size, "%s>%s%c", room, target, fahrenheit ? 'F' : 'C');
+        } else if(data->kind == NetatmoKindThermostat) {
+            snprintf(out, size, "thermostat");
+        } else if(data->kind == NetatmoKindBase && sensor->system == NetatmoSystemHeating) {
+            snprintf(out, size, "%u heating", data->link_count);
         } else if(data->kind == NetatmoKindBase) {
             snprintf(out, size, "%u module%s", data->link_count, data->link_count == 1 ? "" : "s");
         } else if(data->kind == NetatmoKindOther) {
@@ -216,8 +239,12 @@ static void draw_link(Canvas* canvas, uint8_t x, uint8_t y, uint8_t level) {
 /* In the same order as on the detail page: link, warning, battery */
 static void draw_module_state(Canvas* canvas, const Sensor* sensor, uint8_t text_y) {
     const NetatmoReading* data = &sensor->data;
-    if(data->fields & NetatmoFieldBattery) {
+    if((data->fields & NetatmoFieldBattery) && netatmo_battery_percent_known(data)) {
         draw_battery(canvas, 106, text_y - 7, netatmo_battery_level(data));
+    } else if(data->fields & NetatmoFieldBattery) {
+        char text[8];
+        snprintf(text, sizeof(text), "%.1fV", (double)(data->battery_mv * 0.001f));
+        draw_tiny(canvas, 105, text_y - 1, text);
     }
     if(missed_percent(sensor)) canvas_draw_xbm(canvas, 97, text_y - 7, 7, 7, warning_sign);
     if(data->fields & NetatmoFieldLink) {
@@ -665,6 +692,31 @@ static void draw_wind(Canvas* canvas, const Sensor* sensor) {
     canvas_draw_str(canvas, 128 - strlen(text) * 6, 51, text);
 }
 
+/* Room and target temperature, and below them what the valve does */
+static void draw_valve(Canvas* canvas, const NetatmoReading* data, bool fahrenheit) {
+    const NetatmoValve* valve = &data->valve;
+    const char unit = fahrenheit ? 'F' : 'C';
+    char text[20], temp[10];
+    uint8_t x = draw_large(canvas, fahrenheit ? netatmo_fahrenheit(data->temp_c) : data->temp_c);
+    snprintf(text, sizeof(text), "%c", unit);
+    canvas_set_font(canvas, FontSecondary);
+    canvas_draw_str(canvas, x, 34, text);
+    canvas_set_font(canvas, FontKeyboard);
+    format_tenths(valve->target, fahrenheit, temp, sizeof(temp));
+    snprintf(text, sizeof(text), "to %s%c", temp, unit);
+    canvas_draw_str(canvas, 128 - strlen(text) * 6, 41, text);
+    snprintf(text, sizeof(text), "heat %u%%", valve->demand);
+    draw_tiny(canvas, 128 - strlen(text) * 4, 31, text);
+    format_tenths(valve->at_valve, fahrenheit, temp, sizeof(temp));
+    snprintf(text, sizeof(text), "valve %s%c", temp, unit);
+    canvas_draw_str(canvas, 2, 51, text);
+    snprintf(text, sizeof(text), "open --");
+    if(valve->open != NETATMO_OPEN_UNKNOWN) {
+        snprintf(text, sizeof(text), "open %u%%", valve->open);
+    }
+    canvas_draw_str(canvas, 128 - strlen(text) * 6, 51, text);
+}
+
 static void draw_link_db(Canvas* canvas, uint8_t y, int8_t link_db) {
     char text[12];
     draw_link(canvas, 2, y - 7, netatmo_link_level(link_db));
@@ -685,12 +737,19 @@ static void draw_status(Canvas* canvas, const Sensor* sensor) {
         canvas_draw_xbm(canvas, 63 + strlen(text) * 6, 18, 3, 5, small_percent);
     }
     if(data->fields & NetatmoFieldBattery) {
-        snprintf(text, sizeof(text), "%u%%", netatmo_battery_percent(data));
-        canvas_draw_str(canvas, 112 - strlen(text) * 6, 23, text);
-        draw_battery(canvas, 114, 16, netatmo_battery_level(data));
+        bool known = netatmo_battery_percent_known(data);
+        if(known) {
+            snprintf(text, sizeof(text), "%u%%", netatmo_battery_percent(data));
+            canvas_draw_str(canvas, 112 - strlen(text) * 6, 23, text);
+            draw_battery(canvas, 114, 16, netatmo_battery_level(data));
+        }
         snprintf(
             text, sizeof(text), "%u.%02uV", data->battery_mv / 1000, data->battery_mv % 1000 / 10);
-        draw_tiny(canvas, 128 - strlen(text) * 4, 30, text);
+        if(known) {
+            draw_tiny(canvas, 128 - strlen(text) * 4, 30, text);
+        } else {
+            canvas_draw_str(canvas, 128 - strlen(text) * 6, 23, text);
+        }
     }
 }
 
@@ -748,6 +807,13 @@ void draw_detail(Canvas* canvas, void* context) {
     case NetatmoKindWind:
         draw_wind(canvas, &sensor);
         break;
+    case NetatmoKindValve:
+        draw_valve(canvas, data, app->fahrenheit);
+        break;
+    case NetatmoKindThermostat:
+        canvas_draw_str(canvas, 2, 41, "Its temperatures");
+        canvas_draw_str(canvas, 2, 51, "are not known yet");
+        break;
     case NetatmoKindBase:
         /* The base polls these modules; the value sent with each one is shown
          * as hex because its meaning is not certain. */
@@ -765,13 +831,20 @@ void draw_detail(Canvas* canvas, void* context) {
         canvas_draw_str(canvas, 2, 22, line);
         for(uint8_t i = 0; i < data->link_count; ++i) {
             snprintf(line, sizeof(line), "%02X", data->links[i].module);
-            if(data->link_count > 7) { /* two rows, without the values */
-                canvas_draw_str(canvas, 2 + i % 8 * 16, i < 8 ? 32 : 42, line);
+            if(data->link_count > 7) { /* up to three rows, without the values */
+                canvas_draw_str(canvas, 2 + i % 8 * 16, 32 + i / 8 * 10, line);
                 continue;
             }
             canvas_draw_str(canvas, 2 + i * 18, 32, line);
             snprintf(line, sizeof(line), "%02X", data->links[i].value);
             canvas_draw_str(canvas, 2 + i * 18, 42, line);
+        }
+        if(sensor.system && data->link_count <= 16) {
+            canvas_draw_str(
+                canvas,
+                2,
+                52,
+                sensor.system == NetatmoSystemHeating ? "Heating system" : "Weather station");
         }
         break;
     case NetatmoKindOther:

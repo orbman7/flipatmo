@@ -107,6 +107,23 @@ static const char* parse_tenths(const char* text, int32_t* value, bool* found) {
     return text + 1;
 }
 
+/* A value of the last column by its name, such as "target 21.0 ".  Without the space at the
+ * end the line was cut off there. */
+static void
+    parse_named(NetatmoRecord* record, const char* text, const char* name, uint8_t metric) {
+    const char* pos = strstr(text, name);
+    if(!pos) return;
+    char* end;
+    int32_t value = (int32_t)strtoul(pos + strlen(name), &end, 10) * 10;
+    if(*end == '.' && end[1] >= '0' && end[1] <= '9') {
+        value += end[1] - '0';
+        end += 2;
+    }
+    if(*end != ' ' || end == pos + strlen(name)) return;
+    record->value[metric] = value;
+    record->metrics |= 1 << metric;
+}
+
 bool netatmo_record_parse(const char* line, NetatmoRecord* record) {
     memset(record, 0, sizeof(*record));
     if(!netatmo_record_time(line, &record->time)) return false;
@@ -160,6 +177,10 @@ bool netatmo_record_parse(const char* line, NetatmoRecord* record) {
         bool found = false;
         pos = parse_tenths(pos, &value, &found);
         if(i == 3 && pos && value < 0 && value > -2000) record->rssi = (int16_t)(value / 10);
+    }
+    if(pos && record->kind == NetatmoKindValve) {
+        parse_named(record, pos, "target ", NetatmoMetricTarget);
+        parse_named(record, pos, "open ", NetatmoMetricOpen);
     }
     if(pos && record->kind == NetatmoKindBase) {
         const char* cycle = strstr(pos, "cycle ");
@@ -238,8 +259,12 @@ int32_t netatmo_stats_average(const NetatmoStats* stats) {
 }
 
 static bool is_noise(const NetatmoReportModule* module) {
-    /* A base station is only saved after a second frame, so it is real. */
-    if(module->records > 1 || module->kind == NetatmoKindBase) return false;
+    /* A base station is only saved after a second frame, so it is real.  Noise does not
+     * look like a frame of a thermostat, which has no values here. */
+    if(module->records > 1 || module->kind == NetatmoKindBase ||
+       module->kind == NetatmoKindThermostat) {
+        return false;
+    }
     for(uint8_t i = 0; i < NetatmoMetricCount; ++i) {
         if(module->stats[i].count) return false;
     }
@@ -364,6 +389,15 @@ bool netatmo_trend_column(const NetatmoTrendMetric* metric, uint8_t column, int3
     if(!metric->count[column]) return false;
     *value = rounded_average(metric->sum[column], metric->count[column]);
     return true;
+}
+
+bool netatmo_trend_target(const NetatmoTrend* trend, uint8_t column, int32_t* value) {
+    const NetatmoTrendMetric* target = &trend->metrics[NetatmoMetricTarget];
+    for(uint8_t i = column + 1; i > 0; --i) {
+        if(netatmo_trend_column(target, i - 1, value)) return true;
+    }
+    *value = target->before;
+    return target->before_time != 0;
 }
 
 uint8_t netatmo_trend_max_gap(const NetatmoTrend* trend) {

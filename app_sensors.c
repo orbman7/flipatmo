@@ -15,7 +15,7 @@ bool co2_is_recent(const Sensor* sensor) {
 /* Modules check in every few seconds even when their readings are not received,
  * so a module with readings is judged by the age of those. */
 uint32_t sensor_age(const Sensor* sensor) {
-    bool has_reading = sensor->data.fields & NetatmoFieldBattery;
+    bool has_reading = sensor->data.fields & NETATMO_FIELDS_READING;
     return furi_get_tick() - (has_reading ? sensor->last_reading : sensor->last_seen);
 }
 
@@ -210,6 +210,28 @@ uint8_t missed_percent(const Sensor* sensor) {
     return is_recent(sensor->last_answer) ? netatmo_missed_percent(&sensor->answers) : 0;
 }
 
+/* Tell weather stations from heating systems.  Modules are the best proof, then what the
+ * base itself sends, and how often.  The caller holds the mutex. */
+static void update_system(App* app, Sensor* changed) {
+    const bool base = changed->data.kind == NetatmoKindBase;
+    NetatmoSystem system = base ? NetatmoSystemUnknown : netatmo_reading_system(&changed->data);
+    if(!base && !system) return;
+    for(uint8_t i = 0; i < app->sensor_count; ++i) {
+        Sensor* other = &app->sensors[i];
+        if(other->data.sync != changed->data.sync) continue;
+        if(!base && other->data.kind == NetatmoKindBase) other->system = system;
+        if(base && other->data.kind != NetatmoKindBase && !system) {
+            system = netatmo_reading_system(&other->data);
+        }
+    }
+    if(!base) return;
+    if(!system) system = netatmo_reading_system(&changed->data);
+    if(!system && !changed->system) {
+        system = netatmo_cycle_system(netatmo_cycle_ms(&changed->cycle));
+    }
+    if(system) changed->system = system;
+}
+
 bool apply_frame(App* app, const RxFrame* frame) {
     const NetatmoReading* in = &frame->reading;
     furi_mutex_acquire(app->mutex, FuriWaitForever);
@@ -220,7 +242,7 @@ bool apply_frame(App* app, const RxFrame* frame) {
         /* Now and then, noise passes the 16-bit CRC by chance.  A full reading
          * has had its values checked; any other frame only gets its device
          * listed when the same ID is received a second time. */
-        if(!(in->fields & NetatmoFieldBattery) && !confirm_id(app, in->id)) {
+        if(!(in->fields & NETATMO_FIELDS_READING) && !confirm_id(app, in->id)) {
             furi_mutex_release(app->mutex);
             return false;
         }
@@ -243,7 +265,9 @@ bool apply_frame(App* app, const RxFrame* frame) {
     } else {
         uint32_t co2_raw = sensor->data.co2_raw;
         uint8_t had_co2 = sensor->data.fields & NetatmoFieldCo2;
+        const NetatmoReading previous = sensor->data;
         sensor->data = *in;
+        netatmo_valve_merge(&sensor->data, &previous);
         if(had_co2 && !(in->fields & NetatmoFieldCo2)) {
             /* CO2 is only part of a rare frame: keep the last value. */
             sensor->data.co2_raw = co2_raw;
@@ -268,7 +292,7 @@ bool apply_frame(App* app, const RxFrame* frame) {
     }
     sensor->last_seen = furi_get_tick();
     if(in->raw[0] >= NETATMO_LEN_TEMP_HUM) sensor->last_long = sensor->last_seen;
-    if(in->fields & NetatmoFieldBattery) sensor->last_reading = sensor->last_seen;
+    if(in->fields & NETATMO_FIELDS_READING) sensor->last_reading = sensor->last_seen;
     if(in->fields & NetatmoFieldCo2) {
         sensor->last_co2 = sensor->last_seen;
         sensor->co2_samples[sensor->co2_next] =
@@ -279,6 +303,7 @@ bool apply_frame(App* app, const RxFrame* frame) {
         netatmo_cycle_add(&sensor->cycle, frame->tick);
         netatmo_poll_count(&sensor->poll_counts, in);
     }
+    update_system(app, sensor);
     sensor->frames++;
     app->frames_total++;
 
@@ -320,6 +345,20 @@ bool base_row_due(App* app, NetatmoReading* base, uint32_t* cycle_ms, NetatmoPol
         if(*cycle_ms) sensor->cycle_saved = true;
         *counts = sensor->poll_counts;
         memset(&sensor->poll_counts, 0, sizeof(sensor->poll_counts));
+    }
+    furi_mutex_release(app->mutex);
+    return due;
+}
+
+/* Heating modules send all their values every 11 s, so not each frame is saved: see
+ * netatmo_heating_row_due().  Adds the values that only came in earlier frames. */
+bool heating_row_due(App* app, NetatmoReading* reading) {
+    bool due = false;
+    furi_mutex_acquire(app->mutex, FuriWaitForever);
+    Sensor* sensor = sensor_find(app, reading->id);
+    if(sensor) {
+        netatmo_valve_merge(reading, &sensor->data);
+        due = netatmo_heating_row_due(&sensor->poll_rows, reading, furi_get_tick());
     }
     furi_mutex_release(app->mutex);
     return due;

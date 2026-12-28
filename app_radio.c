@@ -175,12 +175,9 @@ static void radio_configure(App* app, uint8_t rate) {
 static void on_frame(const NetatmoReading* reading, void* context) {
     App* app = context;
     app->got_frame = true;
-    if(reading->fields & NetatmoFieldBattery) {
+    if(reading->fields & NETATMO_FIELDS_READING) {
         app->got_full_frame = true;
     }
-    /* Not earlier: the frame has already told the bit rate and the station's sync word,
-     * which helps to receive its modules. */
-    if(app->hide_bases && reading->kind == NetatmoKindBase) return;
 
     RxFrame frame = {.reading = *reading, .rssi = -200, .tick = furi_get_tick()};
     /* The burst may just have ended, so use the strongest recent sample. */

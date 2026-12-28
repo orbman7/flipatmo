@@ -1,5 +1,8 @@
 Unreleased:
 
+- Experimental: radiator valves are decoded, with the temperature of the room, target, demand for heat, opening and battery. Thermostats are recognised, but only their battery is known. The CSV file gets their first five frames, then changes only, and of a valve at least one row every 5 minutes. Trends show the target as a dashed line and the opening in a low graph, and the history report has pages for both.
+- Experimental: bases of heating systems are told apart from weather stations, also in the history report. Up to 20 modules of a base are read instead of 16.
+- With *Hide bases*, the missed answers of the modules and their order in the list still come from the polls.
 - The list keeps each base together with its modules, in the order of its polls. The station heard first is on top, and stations not heard for 30 seconds move to the end.
 - In the list, an envelope shows for 3 seconds that a long frame has arrived, and a heartbeat line shows for 2 seconds after any other.
 - New layout of the detail page: link and battery at the top, larger values, and the share of answers that the base missed. *Module status* marks such modules with a warning sign, and has the battery on the right as well.

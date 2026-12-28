@@ -28,7 +28,7 @@
 #define NETATMO_LEN_CO2_EXT  0x29 /* same, plus a second channel; very rare */
 #define NETATMO_LEN_WIND     0x31
 
-#define NETATMO_LINKS_MAX  16
+#define NETATMO_LINKS_MAX  20 /* a heating base has no more */
 #define NETATMO_MODULE_MAX 0x20 /* module numbers in a poll are lower */
 
 /* "Signal seen by the peer" value meaning "nothing heard" (0x88). */
@@ -44,6 +44,8 @@ typedef enum {
     NetatmoKindIndoor, /* NAModule4: temperature / humidity / raw CO2 signal */
     NetatmoKindWind, /* NAModule2: ultrasonic anemometer */
     NetatmoKindBase, /* NAMain: polling request from the base station */
+    NetatmoKindValve, /* NRV: radiator valve, experimental */
+    NetatmoKindThermostat, /* NATherm1, probably; only its battery is known */
     NetatmoKindOther, /* valid CRC, undocumented payload (e.g. rain gauge) */
 } NetatmoKind;
 
@@ -55,7 +57,24 @@ typedef enum {
     NetatmoFieldFirmware = (1 << 4),
     NetatmoFieldLink = (1 << 5),
     NetatmoFieldCo2 = (1 << 6),
+    NetatmoFieldValve = (1 << 7), /* the values in NetatmoValve */
 } NetatmoField;
+
+/* Frames with one of these have the main values of a module, unlike its status frames. */
+#define NETATMO_FIELDS_READING (NetatmoFieldBattery | NetatmoFieldValve)
+
+/* What a radiator valve sends besides the temperature of its room.  Worked out from
+ * frames received by chance, so nothing of it is confirmed. */
+typedef struct {
+    int16_t target; /* 0.1 degrees C */
+    int16_t at_valve; /* temperature there, 0.1 degrees C */
+    uint16_t number; /* from the base, meaning unknown; a thermostat has it, too */
+    uint8_t state; /* meaning unknown */
+    uint8_t demand; /* of heat, % */
+    uint8_t open; /* %, only in every third frame */
+} NetatmoValve;
+
+#define NETATMO_OPEN_UNKNOWN 255
 
 typedef struct {
     uint8_t module; /* low byte of the module ID */
@@ -79,6 +98,7 @@ typedef struct {
     uint16_t wind_dir_deg; /* direction the wind comes from */
     uint16_t battery_mv;
     uint8_t firmware;
+    NetatmoValve valve;
     int8_t link_db; /* probably the base's signal as heard by the module */
 
     NetatmoLink links[NETATMO_LINKS_MAX];
@@ -206,6 +226,18 @@ void netatmo_cycle_add(NetatmoCycle* cycle, uint32_t time);
  * in a row were never heard. */
 uint32_t netatmo_cycle_ms(const NetatmoCycle* cycle);
 
+/* What a base belongs to.  Both kinds send the same polls. */
+typedef enum {
+    NetatmoSystemUnknown = 0,
+    NetatmoSystemWeather,
+    NetatmoSystemHeating,
+} NetatmoSystem;
+
+/* From the type of a module, or from the data that only heating bases put into a poll */
+NetatmoSystem netatmo_reading_system(const NetatmoReading* reading);
+/* From the cycle of a base, also if only every second to fourth poll was heard */
+NetatmoSystem netatmo_cycle_system(uint32_t cycle_ms);
+
 /* Polls with data of a base are saved when the data differs from the last saved one: the first
  * five changes, then at most one per minute for 5 minutes, then one every 5 minutes. */
 typedef struct {
@@ -222,6 +254,13 @@ uint32_t netatmo_poll_hash(const NetatmoReading* base);
 
 /* True if a poll with this data is to be saved, which is then taken as done. */
 bool netatmo_poll_row_due(NetatmoPollRows* rows, uint32_t data, uint32_t time);
+
+/* The same for the frames of heating modules, but the first five are always saved,
+ * and a valve at least every 5 minutes. */
+bool netatmo_heating_row_due(NetatmoPollRows* rows, const NetatmoReading* reading, uint32_t time);
+
+/* Complete a frame of a valve with values that only come in its other frames */
+void netatmo_valve_merge(NetatmoReading* reading, const NetatmoReading* previous);
 
 /* What a base says about its modules in several polls, by module number */
 typedef struct {
@@ -250,7 +289,8 @@ uint8_t netatmo_missed_percent(const NetatmoAnswers* answers);
 
 /*
  * One CSV line for a received frame.  Values the frame does not contain stay
- * empty; the last one has the raw bytes of an undocumented frame or block, or the numbers of
+ * empty; the last one has the raw bytes of an undocumented frame or block, the other values
+ * of a heating module with its raw bytes, or the numbers of
  * the modules that a base station polls and its cycle, if known (not 0).  co2_ppm is 0
  * for a module without calibration.  Returns false if the line does not fit.
  */
@@ -270,6 +310,8 @@ uint32_t netatmo_csv_date(const char* name);
 
 const char* netatmo_kind_name(NetatmoKind kind);
 
+/* False for heating modules: it is not known at which voltage they are empty. */
+bool netatmo_battery_percent_known(const NetatmoReading* reading);
 uint8_t netatmo_battery_percent(const NetatmoReading* reading);
 
 /* For icons: 0 (nearly empty) to 4, and 0 (no signal) to 3 */

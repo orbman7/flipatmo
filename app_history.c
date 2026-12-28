@@ -137,6 +137,12 @@ static void history_start(App* app) {
     furi_thread_start(app->history_thread);
 }
 
+static const char* const units[] = {"C", "ppm", "%", "km/h", "C", "%"}; /* by NetatmoMetric */
+
+static bool is_temp(NetatmoMetric metric) {
+    return metric == NetatmoMetricTemp || metric == NetatmoMetricTarget;
+}
+
 static void format_metric(
     NetatmoMetric metric,
     int32_t tenths,
@@ -144,8 +150,9 @@ static void format_metric(
     bool whole,
     char* out,
     size_t size) {
-    if(metric == NetatmoMetricTemp && fahrenheit) tenths = netatmo_tenths_fahrenheit(tenths);
-    if(whole || metric == NetatmoMetricCo2 || metric == NetatmoMetricHumidity) {
+    if(is_temp(metric) && fahrenheit) tenths = netatmo_tenths_fahrenheit(tenths);
+    if(whole || metric == NetatmoMetricCo2 || metric == NetatmoMetricHumidity ||
+       metric == NetatmoMetricOpen) {
         snprintf(out, size, "%ld", (long)netatmo_tenths_round(tenths));
         return;
     }
@@ -273,10 +280,14 @@ static void draw_report_summary(Canvas* canvas, const NetatmoReportModule* modul
         break;
     }
     if(module->cycle_ms) {
+        const NetatmoSystem system = netatmo_cycle_system(module->cycle_ms);
         snprintf(
             line,
             sizeof(line),
-            "Cycle %lu.%03lu s",
+            "%s %lu.%03lu s",
+            system == NetatmoSystemHeating ? "Heating" :
+            system == NetatmoSystemWeather ? "Weather" :
+                                             "Cycle",
             (unsigned long)(module->cycle_ms / 1000),
             (unsigned long)(module->cycle_ms % 1000));
         canvas_draw_str_aligned(canvas, 126, 44, AlignRight, AlignBottom, line);
@@ -334,13 +345,13 @@ static void draw_report_metric(
     const App* app,
     const NetatmoReportModule* module,
     NetatmoMetric metric) {
-    static const char* const titles[] = {"Temperature", "CO2", "Humidity", "Wind speed"};
-    static const char* const units[] = {"C", "ppm", "%", "km/h"};
+    static const char* const titles[] = {
+        "Temperature", "CO2", "Humidity", "Wind speed", "Target temp.", "Valve open"};
     static const char* const names[] = {"max", "avg", "min"};
     const NetatmoStats* stats = &module->stats[metric];
     const int32_t values[] = {stats->max, netatmo_stats_average(stats), stats->min};
     const uint32_t times[] = {stats->max_time, 0, stats->min_time};
-    bool fahrenheit = metric == NetatmoMetricTemp && app->fahrenheit;
+    bool fahrenheit = is_temp(metric) && app->fahrenheit;
     char line[40];
     snprintf(line, sizeof(line), "%s, %s", titles[metric], fahrenheit ? "F" : units[metric]);
     canvas_draw_str(canvas, 2, 24, line);
@@ -519,6 +530,11 @@ void trend_close(App* app) {
     free(trends[1]);
 }
 
+/* The target of a valve is a line in the graph of the temperature. */
+static bool trend_graph(const NetatmoTrend* trend, uint8_t metric) {
+    return metric != NetatmoMetricTarget && trend->metrics[metric].stats.count;
+}
+
 /* One value: the graph on the left, the numbers on the right */
 static void draw_trend_metric(
     Canvas* canvas,
@@ -528,9 +544,8 @@ static void draw_trend_metric(
     uint8_t height,
     bool inverse,
     bool fahrenheit) {
-    static const char* const units[] = {"C", "ppm", "%", "km/h"};
     /* Smallest range, in tenths, that fills the height: noise should look flat. */
-    static const int16_t min_range[] = {10, 1000, 40, 50};
+    static const int16_t min_range[] = {10, 1000, 40, 50, 10, 1000};
     const NetatmoTrendMetric* data = &trend->metrics[metric];
 
     canvas_set_color(canvas, ColorBlack);
@@ -547,6 +562,20 @@ static void draw_trend_metric(
     if(has_edge) {
         low = MIN(low, edge);
         high = MAX(high, edge);
+    }
+    int32_t target = 0;
+    const bool targets = metric == NetatmoMetricTemp &&
+                         netatmo_trend_target(trend, NETATMO_TREND_COLUMNS - 1, &target);
+    if(targets) {
+        for(uint8_t x = 0; x < NETATMO_TREND_COLUMNS; ++x) {
+            if(!netatmo_trend_target(trend, x, &target)) continue;
+            low = MIN(low, target);
+            high = MAX(high, target);
+        }
+    }
+    if(metric == NetatmoMetricOpen) {
+        low = 0; /* always the whole scale */
+        high = 1000;
     }
     int32_t range = high - low;
     if(range < min_range[metric]) {
@@ -584,6 +613,12 @@ static void draw_trend_metric(
         last_y = y;
     }
 
+    for(uint8_t x = 0; targets && x < NETATMO_TREND_COLUMNS; ++x) {
+        if(x % 5 > 2 || !netatmo_trend_target(trend, x, &target)) continue;
+        canvas_draw_dot(
+            canvas, x, top + 2 + graph_height - 1 - (target - low) * (graph_height - 1) / range);
+    }
+
     char lowest[16];
     char highest[16];
     char text[36];
@@ -606,6 +641,13 @@ static void draw_trend_metric(
     format_metric(metric, data->last, fahrenheit, false, text, sizeof(text));
     canvas_set_font(canvas, FontSecondary);
     canvas_draw_str_aligned(canvas, 126 - unit_width, y, AlignRight, AlignBottom, text);
+    if(targets && height >= 24) { /* the current target */
+        netatmo_trend_target(trend, NETATMO_TREND_COLUMNS - 1, &target);
+        format_metric(metric, target, fahrenheit, false, lowest, sizeof(lowest));
+        snprintf(text, sizeof(text), "to %s", lowest);
+        canvas_set_custom_u8g2_font(canvas, u8g2_font_tom_thumb_4x6_tr);
+        canvas_draw_str_aligned(canvas, 127, y + 8, AlignRight, AlignBottom, text);
+    }
     canvas_set_color(canvas, ColorBlack);
 }
 
@@ -629,7 +671,7 @@ void draw_trend(Canvas* canvas, void* context) {
 
         uint8_t count = 0;
         for(uint8_t i = 0; i < NetatmoMetricCount; ++i) {
-            if(trend->metrics[i].stats.count) count++;
+            if(trend_graph(trend, i)) count++;
         }
         if(trend->id != data->id || trend->span != hours * 3600u) {
             canvas_draw_str_aligned(canvas, 64, 40, AlignCenter, AlignBottom, "Reading...");
@@ -637,20 +679,22 @@ void draw_trend(Canvas* canvas, void* context) {
             snprintf(line, sizeof(line), "No values in %u h", hours);
             canvas_draw_str_aligned(canvas, 64, 40, AlignCenter, AlignBottom, line);
         } else {
-            /* Every other graph is inverse, which separates them.  Humidity gets
-             * a low one if there are others. */
+            /* Every other graph is inverse, which separates them.  Humidity and the
+             * opening of a valve get a low one if there are others. */
             uint8_t total = 50;
-            uint8_t humidity_height = total;
-            if(count > 1 && trend->metrics[NetatmoMetricHumidity].stats.count) {
-                humidity_height = 14;
-                total -= humidity_height;
+            uint8_t low_height = total;
+            if(count > 1 && (trend_graph(trend, NetatmoMetricHumidity) ||
+                             trend_graph(trend, NetatmoMetricOpen))) {
+                low_height = 14; /* no device has both */
+                total -= low_height;
                 count--;
             }
             uint8_t top = 14;
             bool inverse = true;
             for(uint8_t i = 0; i < NetatmoMetricCount; ++i) {
-                if(!trend->metrics[i].stats.count) continue;
-                uint8_t height = i == NetatmoMetricHumidity ? humidity_height : total / count;
+                if(!trend_graph(trend, i)) continue;
+                bool is_low = i == NetatmoMetricHumidity || i == NetatmoMetricOpen;
+                uint8_t height = is_low ? low_height : total / count;
                 draw_trend_metric(canvas, trend, i, top, height, inverse, app->fahrenheit);
                 top += height;
                 inverse = !inverse;

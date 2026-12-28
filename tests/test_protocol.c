@@ -165,6 +165,106 @@ static bool decode_base(const uint8_t* payload, uint8_t size, NetatmoReading* r)
     return netatmo_decode_frame(frame, size + 7u, r);
 }
 
+/* Heating modules, made up from the structure in docs/protocol.md.  Returns the size. */
+static uint8_t heating_frame(uint8_t* frame, const uint8_t* blocks, uint8_t size) {
+    static const uint8_t head[] = {0, 0x01, 0x12, 0x91, 0x03, 0x7d, 0xb0, 0xff, 0x00};
+    static const uint8_t clock[] = {0x0d, 8, 0x40, 0x5a, 0x2d, 0x6b, 0x24, 0x2d, 0x12, 4};
+    memcpy(frame, head, sizeof(head));
+    memcpy(frame + 9, blocks, size);
+    memcpy(frame + 9 + size, clock, sizeof(clock));
+    uint8_t length = (uint8_t)(9 + size + sizeof(clock));
+    frame[0] = (uint8_t)(length - 1);
+    uint16_t crc = netatmo_crc16(frame, length);
+    frame[length] = (uint8_t)(crc >> 8);
+    frame[length + 1] = (uint8_t)crc;
+    return (uint8_t)(length + 2);
+}
+
+static void test_heating(void) {
+    uint8_t frame[NETATMO_FRAME_MAX];
+    NetatmoReading r, before;
+    char row[384];
+    /* room 20.56 (own 20.46), target 21.0, at the valve 24.0, demand 100 % */
+    uint8_t motor[] = {0x0e, 19,   3,    0,    0,    0,    0, 200,  0,    0xfe, 0x07, 210,
+                       0,    240,  0,    100,  0x10, 87,   0, 0x08, 0x08, 0x29, 13,   0,
+                       0xe8, 0x03, 0xd0, 0x07, 0x08, 0x07, 1, 0,    0,    0,    0,    0};
+    assert(netatmo_decode_frame(frame, heating_frame(frame, motor, sizeof(motor)), &r));
+    assert(r.kind == NetatmoKindValve && fabsf(r.temp_c - 20.56f) < 0.001f && r.link_db == -80);
+    assert(r.valve.target == 210 && r.valve.at_valve == 240 && r.valve.demand == 100);
+    assert(r.valve.open == 20 && r.valve.number == 87 && r.valve.state == 0x10);
+    assert(
+        !(r.fields & NetatmoFieldBattery) && netatmo_reading_system(&r) == NetatmoSystemHeating);
+    before = r;
+
+    /* The battery comes in another frame. */
+    uint8_t battery[21 + 8];
+    memcpy(battery, motor, 21);
+    memcpy(battery + 21, (const uint8_t[]){0x30, 6, 0, 0xb8, 0x0b, 0xd0, 0x07, 77}, 8);
+    assert(netatmo_decode_frame(frame, heating_frame(frame, battery, sizeof(battery)), &r));
+    assert(r.battery_mv == 3000 && r.valve.open == NETATMO_OPEN_UNKNOWN);
+    assert(!netatmo_battery_percent_known(&r));
+    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, sizeof(row)));
+    assert(strstr(
+        row,
+        "t,01129103,Valve,20.6,,,,,,3000,-80,-90,target 21.0 valve 24.0 demand 100 "
+        "state 10 number 87 data 2F011291037DB0FF000E13"));
+    netatmo_valve_merge(&r, &before);
+    assert(r.valve.open == 20 && r.battery_mv == 3000);
+    assert(
+        netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, sizeof(row)) &&
+        strstr(row, ",target 21.0 open 20 valve 24.0 "));
+    netatmo_valve_merge(&before, &r);
+    assert(before.battery_mv == 3000 && (before.fields & NetatmoFieldBattery));
+
+    /* Rows: the first five frames, then changes, at most one per minute */
+    NetatmoPollRows rows = {0};
+    uint32_t saved = 0;
+    for(uint32_t t = 0; t < 60 * 60 * 1000; t += 10758)
+        saved += netatmo_heating_row_due(&rows, &r, t);
+    assert(saved == 5 + 11); /* one every 5 minutes without a change */
+    r.valve.demand = 0;
+    assert(netatmo_heating_row_due(&rows, &r, 4000000));
+    r.valve.demand = 50;
+    assert(!netatmo_heating_row_due(&rows, &r, 4100000));
+    assert(netatmo_heating_row_due(&rows, &r, 4300000));
+    rows = (NetatmoPollRows){0};
+    saved = 0;
+    for(uint32_t t = 0; t < 65 * 60 * 1000; t += 10760, ++r.valve.target)
+        saved += netatmo_heating_row_due(&rows, &r, t);
+    assert(saved == 5 + 4 + 11);
+
+    /* Impossible values, blocks that do not fit, and no clock: not decoded, but kept */
+    motor[11] = 0xff; /* target */
+    motor[12] = 0x7f;
+    assert(netatmo_decode_frame(frame, heating_frame(frame, motor, sizeof(motor)), &r));
+    assert(r.kind == NetatmoKindOther && !r.fields);
+    battery[22] = 7;
+    assert(netatmo_decode_frame(frame, heating_frame(frame, battery, sizeof(battery)), &r));
+    assert(r.kind == NetatmoKindOther);
+    battery[22] = 200;
+    assert(netatmo_decode_frame(frame, heating_frame(frame, battery, sizeof(battery)), &r));
+    assert(r.kind == NetatmoKindOther);
+
+    static const uint8_t thermostat[] = {0x0e, 16, 0, 130,  0,    18, 130, 0, 21,   0,
+                                         20,   0,  0, 0,    0,    22, 81,  0, 0x22, 8,
+                                         2,    80, 2, 0x3a, 0x10, 27, 0,   0};
+    assert(netatmo_decode_frame(frame, heating_frame(frame, thermostat, sizeof(thermostat)), &r));
+    assert(r.kind == NetatmoKindThermostat && r.battery_mv == 4154 && r.valve.number == 81);
+    assert(!(r.fields & NetatmoFieldTemp));
+    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, sizeof(row)));
+    assert(strstr(row, ",Thermostat,,,,,,,4154,-80,-90,number 81 data 2E0112"));
+    rows = (NetatmoPollRows){0};
+    for(uint32_t i = 0; i < 20; ++i)
+        assert(netatmo_heating_row_due(&rows, &r, 600000 * i) == (i < 5));
+
+    /* Weather station or heating system */
+    assert(netatmo_cycle_system(6409) == NetatmoSystemWeather);
+    assert(netatmo_cycle_system(12817) == NetatmoSystemWeather);
+    assert(netatmo_cycle_system(10757) == NetatmoSystemHeating);
+    assert(netatmo_cycle_system(32280) == NetatmoSystemHeating);
+    assert(!netatmo_cycle_system(0) && !netatmo_cycle_system(8000));
+}
+
 /* Polls of heating bases: many modules, and data behind the list */
 static void test_long_polls(void) {
     NetatmoReading r;
@@ -251,7 +351,7 @@ static void test_long_polls(void) {
     assert(netatmo_csv_row(&r, "t", 0, 0, &counts, -90, row, sizeof(row)));
     assert(!strcmp(row, "t,0012907E,Base,,,,,,,,,-90,02 03 04 value 03:B1\n"));
     /* the most there can be: all modules missed and with other values, and data */
-    char longest_row[448];
+    char longest_row[512];
     memset(&counts, 0, sizeof(counts));
     assert(decode_base(payload, sizeof(payload), &r));
     for(uint32_t i = 0; i < 300; ++i) {
@@ -262,8 +362,8 @@ static void test_long_polls(void) {
     assert(counts.polls == 255 && counts.missed[2] == 254);
     assert(netatmo_csv_row(
         &r, "2026-12-28 12:00:00", 0, 4294967295u, &counts, -100, longest_row, sizeof(longest_row)));
-    assert(strstr(longest_row, " 11:254 of 255 value 02:B0 "));
-    assert(strlen(strstr(longest_row, "data ")) == 6 + 50); /* not cut off */
+    assert(strstr(longest_row, " 15:254 of 255 value 02:B0 "));
+    assert(strlen(strstr(longest_row, "data ")) == 6 + 34); /* not cut off */
 
     /* Missed answers of a module in the last 64 polls */
     NetatmoAnswers answers = {0};
@@ -505,6 +605,7 @@ int main(void) {
     assert(netatmo_csv_row(&r, "t", 0, 6409, NULL, -61, row, sizeof(row)));
     assert(!strcmp(row, "t,005A907E,Base,,,,,,,,,-61,02 03 cycle 6.409s\n"));
     test_long_polls();
+    test_heating();
 
     /* Cycle: known after three gaps, also with missed polls and a wrong start */
     NetatmoCycle cycle = {0};

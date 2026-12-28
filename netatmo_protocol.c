@@ -68,10 +68,14 @@ float netatmo_fahrenheit(float celsius) {
     return (value > -0.05f && value < 0.0f) ? 0.0f : value;
 }
 
-/* The outdoor module has two battery cells, all others four: its voltage counts twice,
- * so that the same limits fit all. */
+/* The voltage of four battery cells, so that the same limits fit all.  The outdoor module
+ * and a valve have two, a thermostat three, all others four. */
 static uint16_t battery_four_cells(const NetatmoReading* reading) {
-    return reading->kind == NetatmoKindOutdoor ? reading->battery_mv * 2 : reading->battery_mv;
+    if(reading->kind == NetatmoKindOutdoor || reading->kind == NetatmoKindValve) {
+        return reading->battery_mv * 2;
+    }
+    if(reading->kind == NetatmoKindThermostat) return reading->battery_mv / 3 * 4;
+    return reading->battery_mv;
 }
 
 /* Noise passes the 16-bit CRC now and then.  These limits are far outside what
@@ -143,6 +147,78 @@ static bool decode_wind(const uint8_t* b, NetatmoReading* out) {
     return true;
 }
 
+/*
+ * Heating modules: 7D, link, FF 00 where others have the battery, then blocks of type,
+ * length and data.  All have a clock (0D) and main values (0E), whose length tells valves
+ * from thermostats.  The other blocks take turns.  Returns false for any other frame,
+ * and if a value is impossible.
+ */
+static bool decode_heating(const uint8_t* b, NetatmoReading* out) {
+    const uint8_t len = b[0];
+    if(len < 11 || b[5] != 0x7d || b[7] != 0xff || b[8] != 0x00) return false;
+    NetatmoKind kind = NetatmoKindOther;
+    NetatmoValve valve = {.open = NETATMO_OPEN_UNKNOWN};
+    int16_t room = 0;
+    uint16_t battery_mv = 0;
+    bool clock = false;
+    uint8_t pos = 9;
+    while(pos < len) {
+        const uint8_t type = b[pos], size = b[pos + 1];
+        const uint8_t* d = &b[pos + 2];
+        if(size > len - pos - 1) return false;
+        if(type == 0x0d && size == 8) {
+            clock = true;
+        } else if(type == 0x0e && size == 19) {
+            kind = NetatmoKindValve;
+            valve.target = le16(&d[9]);
+            valve.at_valve = le16(&d[11]);
+            valve.demand = d[13];
+            valve.state = d[14];
+            valve.number = (uint16_t)le16(&d[15]);
+            room = le16(&d[17]);
+        } else if(type == 0x0e && size == 16) {
+            kind = NetatmoKindThermostat;
+            valve.number = (uint16_t)le16(&d[14]);
+        } else if(type == 0x29 && size == 13) {
+            /* Motor: the open end, the closed end, and where it is */
+            int32_t range = le16(&d[3]) - le16(&d[1]);
+            int32_t way = le16(&d[3]) - le16(&d[5]);
+            if(range > 0) {
+                valve.open = way <= 0 ? 0 : way >= range ? 100 : (way * 100 + range / 2) / range;
+            }
+        } else if((type == 0x30 && size == 6) || (type == 0x22 && size == 8)) {
+            battery_mv = (uint16_t)le16(&d[type == 0x30 ? 1 : 3]);
+        }
+        pos += 2 + size;
+    }
+    if(pos != len + 1 || !clock || kind == NetatmoKindOther) return false;
+
+    NetatmoReading check = {.kind = kind, .battery_mv = battery_mv};
+    if(battery_mv && !battery_plausible(&check)) return false;
+    if(kind == NetatmoKindValve) {
+        if(room < -2000 || room > 6000 || valve.target < 0 || valve.target > 400 ||
+           valve.at_valve < -200 || valve.at_valve > 900 || valve.demand > 100) {
+            return false;
+        }
+        out->temp_c = room * 0.01f;
+        out->fields |= NetatmoFieldTemp | NetatmoFieldValve;
+    }
+    if(battery_mv) out->fields |= NetatmoFieldBattery;
+    out->battery_mv = battery_mv;
+    out->valve = valve;
+    out->kind = kind;
+    return true;
+}
+
+void netatmo_valve_merge(NetatmoReading* reading, const NetatmoReading* previous) {
+    if(reading->kind != NetatmoKindValve || previous->kind != NetatmoKindValve) return;
+    if(reading->valve.open == NETATMO_OPEN_UNKNOWN) reading->valve.open = previous->valve.open;
+    if(!(reading->fields & NetatmoFieldBattery)) {
+        reading->battery_mv = previous->battery_mv;
+        reading->fields |= previous->fields & NetatmoFieldBattery;
+    }
+}
+
 bool netatmo_decode_frame(const uint8_t* b, size_t size, NetatmoReading* out) {
     if(size < 1) return false;
     uint8_t len = b[0];
@@ -169,6 +245,8 @@ bool netatmo_decode_frame(const uint8_t* b, size_t size, NetatmoReading* out) {
         out->link_db = (int8_t)b[6];
         out->fields |= NetatmoFieldLink;
     }
+
+    if(decode_heating(b, out)) return out->link_db <= 0;
 
     /* Its extra block never changes, so only temperature and humidity are read.
      * Any other frame of this length is unknown. */
@@ -259,6 +337,10 @@ const char* netatmo_kind_name(NetatmoKind kind) {
         return "Wind";
     case NetatmoKindBase:
         return "Base";
+    case NetatmoKindValve:
+        return "Valve";
+    case NetatmoKindThermostat:
+        return "Thermostat";
     case NetatmoKindOther:
         return "Unknown";
     default:
@@ -295,6 +377,63 @@ void netatmo_cycle_add(NetatmoCycle* cycle, uint32_t time) {
 uint32_t netatmo_cycle_ms(const NetatmoCycle* cycle) {
     if(cycle->gaps < NETATMO_CYCLE_GAPS) return 0;
     return (cycle->sum + cycle->cycles / 2) / cycle->cycles;
+}
+
+NetatmoSystem netatmo_reading_system(const NetatmoReading* reading) {
+    switch(reading->kind) {
+    case NetatmoKindOutdoor:
+    case NetatmoKindIndoor:
+    case NetatmoKindWind:
+        return NetatmoSystemWeather;
+    case NetatmoKindValve:
+    case NetatmoKindThermostat:
+        return NetatmoSystemHeating;
+    case NetatmoKindBase:
+        return reading->poll_data ? NetatmoSystemHeating : NetatmoSystemUnknown;
+    default:
+        return NetatmoSystemUnknown;
+    }
+}
+
+NetatmoSystem netatmo_cycle_system(uint32_t cycle_ms) {
+    for(uint32_t n = 1; n <= 4; ++n) {
+        const uint32_t margin = 20 * n;
+        if(cycle_ms + margin >= 6409 * n && cycle_ms <= 6409 * n + margin) {
+            return NetatmoSystemWeather;
+        }
+        if(cycle_ms + margin >= 10758 * n && cycle_ms <= 10758 * n + margin) {
+            return NetatmoSystemHeating;
+        }
+    }
+    return NetatmoSystemUnknown;
+}
+
+/* FNV-1a */
+static uint32_t hash_add(uint32_t hash, int32_t value) {
+    for(uint8_t i = 0; i < 4; ++i, value >>= 8)
+        hash = (hash ^ (value & 0xff)) * 16777619u;
+    return hash;
+}
+
+bool netatmo_heating_row_due(NetatmoPollRows* rows, const NetatmoReading* reading, uint32_t time) {
+    uint32_t hash = hash_add(2166136261u, reading->battery_mv / 10);
+    if(reading->kind == NetatmoKindValve) {
+        const NetatmoValve* valve = &reading->valve;
+        /* what the row shows, so tenths */
+        hash = hash_add(hash, (int32_t)(reading->temp_c * 10 + 1000.5f));
+        hash = hash_add(hash, valve->target);
+        hash = hash_add(hash, valve->at_valve);
+        hash = hash_add(hash, valve->demand | valve->open << 8 | valve->state << 16);
+        hash = hash_add(hash, valve->number);
+    } else {
+        /* The main values, most of them unknown, are always the first block. */
+        for(uint8_t i = 11; i < 11 + 16; ++i)
+            hash = hash_add(hash, reading->raw[i]);
+    }
+    /* Now and then a valve is saved without a change, so that averages of the rows make sense. */
+    bool steady = reading->kind == NetatmoKindValve && time - rows->last >= 5 * 60 * 1000;
+    if(rows->count < NETATMO_POLL_ROWS || steady) rows->data = ~hash; /* counts as a change */
+    return netatmo_poll_row_due(rows, hash, time);
 }
 
 uint32_t netatmo_poll_hash(const NetatmoReading* base) {
@@ -379,7 +518,7 @@ bool netatmo_csv_row(
     size_t size) {
     char temp[12] = "", humidity[8] = "", ppm[8] = "", co2[12] = "";
     char wind[12] = "", wind_dir[8] = "", battery[8] = "", link[8] = "";
-    char raw[352] = ""; /* the most: a poll with all that can be added */
+    char raw[416] = ""; /* the most: a poll with all that can be added */
     uint8_t fields = reading->fields;
 
     if(fields & NetatmoFieldTemp) {
@@ -402,9 +541,27 @@ bool netatmo_csv_row(
     if((fields & NetatmoFieldLink) && reading->link_db > NETATMO_NO_SIGNAL) {
         snprintf(link, sizeof(link), "%d", reading->link_db);
     }
-    if(reading->kind == NetatmoKindOther) {
+    const NetatmoValve* valve = &reading->valve;
+    size_t text = 0;
+    if(reading->kind == NetatmoKindValve) {
+        text = snprintf(raw, sizeof(raw), "target %.1f ", (double)(valve->target * 0.1f));
+        if(valve->open != NETATMO_OPEN_UNKNOWN) {
+            text += snprintf(&raw[text], sizeof(raw) - text, "open %u ", valve->open);
+        }
+        text += snprintf(
+            &raw[text],
+            sizeof(raw) - text,
+            "valve %.1f demand %u state %02X ",
+            (double)(valve->at_valve * 0.1f),
+            valve->demand,
+            valve->state);
+    }
+    if(reading->kind == NetatmoKindValve || reading->kind == NetatmoKindThermostat) {
+        text += snprintf(&raw[text], sizeof(raw) - text, "number %u data ", valve->number);
+    }
+    if(text || reading->kind == NetatmoKindOther) {
         for(uint8_t i = 0; i < reading->raw_size && i < NETATMO_FRAME_MAX; ++i) {
-            snprintf(&raw[i * 2], 3, "%02X", reading->raw[i]);
+            snprintf(&raw[text + i * 2], 3, "%02X", reading->raw[i]);
         }
     } else if(reading->raw[0] == NETATMO_LEN_CONST) {
         /* only the block of unknown meaning, without the CRC */
@@ -459,6 +616,10 @@ bool netatmo_csv_row(
         rssi,
         raw);
     return length > 0 && (size_t)length < size;
+}
+
+bool netatmo_battery_percent_known(const NetatmoReading* reading) {
+    return reading->kind != NetatmoKindValve && reading->kind != NetatmoKindThermostat;
 }
 
 /* Four cells are empty at 4.2 V and full at 6.0 V: this gives the same percentages as another

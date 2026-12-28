@@ -13,6 +13,8 @@ typedef enum {
     NetatmoMetricCo2, /* ppm */
     NetatmoMetricHumidity, /* % */
     NetatmoMetricWind, /* km/h */
+    NetatmoMetricTarget, /* of a valve, degrees C */
+    NetatmoMetricOpen, /* how far a valve is open, % */
     NetatmoMetricCount,
 } NetatmoMetric;
 
@@ -35,7 +37,8 @@ void netatmo_time_pretty(uint32_t time, bool year, char* out, size_t size);
 
 /* "2026-12-24 08:15:30,...": only the time.  False if the line starts otherwise. */
 bool netatmo_record_time(const char* line, uint32_t* time);
-/* Parse one line; of the last column only the cycle of a base station is used.  False for the header,
+/* Parse one line; of the last column only the cycle of a base station and two
+ * values of a valve are used.  False for the header,
  * incomplete and damaged lines. */
 bool netatmo_record_parse(const char* line, NetatmoRecord* record);
 /* Work out CO2 with the current calibration, so that values from before and after
@@ -142,6 +145,9 @@ void netatmo_trend_init(NetatmoTrend* trend, uint32_t id, uint32_t start, uint32
 void netatmo_trend_add(NetatmoTrend* trend, const NetatmoRecord* record);
 /* Average of one column.  False if it is empty. */
 bool netatmo_trend_column(const NetatmoTrendMetric* metric, uint8_t column, int32_t* value);
+/* The target of a valve in a column.  It stays until the next saved change, so other than
+ * for measured values there is nothing in between.  False before the first one. */
+bool netatmo_trend_target(const NetatmoTrend* trend, uint8_t column, int32_t* value);
 /* How many columns apart two values may be to belong together: 15 minutes, since
  * CO2 comes every 5 minutes or so and a frame can get lost. */
 uint8_t netatmo_trend_max_gap(const NetatmoTrend* trend);

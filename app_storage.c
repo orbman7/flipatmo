@@ -503,7 +503,7 @@ void csv_stop(App* app) {
         csv_drop(app, 0);
 }
 
-/* Add a full or undocumented frame, or now and then a base station, to today's CSV
+/* Add a full or undocumented frame, or now and then a base station or heating module, to today's CSV
  * file. */
 void csv_append(App* app, RxFrame* frame) {
     NetatmoReading* reading = &frame->reading;
@@ -511,6 +511,8 @@ void csv_append(App* app, RxFrame* frame) {
     NetatmoPollCounts counts = {0};
     if(reading->kind == NetatmoKindBase) {
         if(!base_row_due(app, reading, &cycle_ms, &counts)) return;
+    } else if(netatmo_reading_system(reading) == NetatmoSystemHeating) {
+        if(!heating_row_due(app, reading)) return;
     } else if(!(reading->fields & NetatmoFieldBattery) && reading->kind != NetatmoKindOther) {
         return;
     }
@@ -532,7 +534,7 @@ void csv_append(App* app, RxFrame* frame) {
     uint16_t ppm = 0;
     const NetatmoCo2Cal* cal = calibration_find(app, reading->id);
     if(cal && (reading->fields & NetatmoFieldCo2)) ppm = netatmo_co2_ppm(cal, reading->co2_raw);
-    char line[448];
+    char line[512];
     if(!netatmo_csv_row(reading, time, ppm, cycle_ms, &counts, frame->rssi, line, sizeof(line)))
         return;
     row.line = strdup(line);

@@ -131,9 +131,10 @@ typedef struct {
     uint8_t co2_next; /* oldest sample */
     uint32_t last_row; /* base station: last CSV row, 0 = none */
     bool cycle_saved; /* its rows have the cycle */
-    NetatmoPollRows poll_rows;
+    NetatmoPollRows poll_rows; /* base: polls with data; heating module: its frames */
     NetatmoPollCounts poll_counts; /* since the last row */
     NetatmoCycle cycle;
+    NetatmoSystem system; /* of a base */
     NetatmoAnswers answers; /* module: what its base says */
     uint32_t last_answer;
     uint32_t frames;
@@ -241,7 +242,7 @@ typedef struct {
     volatile bool retune; /* tells the receiver thread that the region changed */
     volatile uint16_t co2_alert; /* ppm, highlighted from this level on */
     bool co2_beep;
-    volatile bool hide_bases; /* the receiver drops the frames of base stations */
+    volatile bool hide_bases; /* no base stations in the list */
     volatile bool fahrenheit; /* on the screen only, the CSV keeps Celsius */
 
     ViewPort* saver; /* the screensaver */
@@ -361,6 +362,7 @@ void clear_sensors(App* app);
 void remove_device(App* app, uint32_t id);
 void arrange_sensors(App* app);
 bool base_row_due(App* app, NetatmoReading* base, uint32_t* cycle_ms, NetatmoPollCounts* counts);
+bool heating_row_due(App* app, NetatmoReading* reading);
 void select_previous(App* app);
 void select_next(App* app);
 void cycle_list_reading(App* app);

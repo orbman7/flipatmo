@@ -10,7 +10,9 @@ An unofficial app that receives the modules of a **Netatmo Weather Station** on
 | Outdoor module | temperature, humidity, battery, firmware |
 | Additional indoor module | the same and CO2 (needs [calibration](#co2-calibration)) |
 | Wind gauge | wind speed, direction, highest value received, battery, firmware |
-| Base station | its ID and the modules it polls |
+| Base station | its ID, the modules it polls, and whether it is a weather station or a heating system |
+| Radiator valve (experimental) | temperature of the room, target, demand for heat, opening, battery voltage |
+| Thermostat (experimental) | only its battery voltage |
 | Others, e.g. rain gauge | raw bytes, as their format is unknown |
 
 The base station sends its own readings (temperature, CO2, noise, pressure) over
@@ -39,7 +41,7 @@ minutes; until then a module shows `waiting`.
 
 Signs in the list:
 
-- `O` outdoor, `I` indoor, `W` wind, `B` base, `M` module without a full reading
+- `O` outdoor, `I` indoor, `W` wind, `B` base, `V` valve, `T` thermostat, `M` module without a full reading
   yet, `?` unknown frame.
 - Small clock: the value is more than 15 minutes old (CO2: 20 minutes), also on the detail page.
 - Heartbeat line: a frame has just arrived. Envelope: a long one, such as a
@@ -55,6 +57,16 @@ four. The value next to the dish at the bottom is the signal at the Flipper.
 Devices are grouped by station, and the station heard first is on top. In a group, the base comes first, then its
 modules in the order in which the base polls them. A station of which nothing was heard for 30 seconds moves
 to the end of the list. Frames with impossible values are ignored.
+
+### Heating systems
+
+Experimental: the format was worked out from frames of unknown systems nearby, and no value has been compared
+with the Netatmo app. A base shows as `9 heating` in the list once a valve or thermostat, data in a poll, or the
+time between its polls (10.76 s instead of 6.41 s) gives it away.
+
+A valve shows the temperature of its room and the target, such as `20.5>21.0C`. Its detail page adds the demand
+for heat, the temperature at the valve, and how far it is open. The battery has no percentage, as it is not known
+when it is empty. The temperature of the room counts as an indoor one in the averages of the screensaver.
 
 ### Locate module
 
@@ -106,7 +118,8 @@ signal at the Flipper in the last minute.
   name or ID of the module.
 - **Locate module**: all values of the nearest module. For a base station, the
   number and types of its modules, the average outdoor temperature, and below them the average
-  temperature and CO2 level (calibrated modules only) of the indoor modules. Rain is not
+  temperature and CO2 level (calibrated modules only) of the indoor modules. For a heating base, the average of its
+  rooms, and for a valve the temperature of the room and the target. Rain is not
   shown, as its format is unknown. Modules of other stations do not count here.
   The screensaver does not start while two devices are about equally near.
 - **Module status**: battery of the nearest module and its link to the base station. For a
@@ -136,6 +149,12 @@ Polls of heating bases can carry data for their modules, saved with `data` and t
 row, but only if they changed: the first five changes of each base, then at most one per minute for 5 minutes,
 then one every 5 minutes.
 
+Valves and thermostats send everything every 11 seconds. Of each one, the first five frames are saved, then only
+changes: at most one per minute for 5 minutes, then one every 5 minutes. A valve gets a row every 5 minutes also
+without a change, so that averages make sense. The temperature is that of the room.
+The last column has the other values and the whole frame: `target 21.0 open 20 valve 24.0 demand 100 state 10
+number 87 data ...`; the meaning of `state` and `number` is unknown.
+
 If the file is in use, for example while you copy it over USB, up to 32 readings wait and are saved later.
 
 ### Trends and history
@@ -143,7 +162,8 @@ If the file is in use, for example while you copy it over USB, up to 32 readings
 **Trends** (Right on the detail page) are graphs of the saved values. The large
 number is the latest value, the small ones are the lowest and highest. A dotted
 line bridges a time without data. If values are missing on the left, the line starts
-from the last value of the period before.
+from the last value of the period before. For a valve, a dashed line in the temperature
+graph is the target, and a low graph below shows how far the valve is open.
 
 The **history report** (in Config) covers the last 366 days. It starts with an overview: the time span and the
 number of modules and blocked devices. Down goes to the modules, Right/Left to the pages of a module: its
@@ -190,6 +210,7 @@ is known, with timing, heating devices, open questions and test frames.
 | indoor with CO2 | `1E` | as above, 27-30 raw CO2 |
 | indoor with constants | `29`, `24` | as `1E` or (rare) `19`, then block `11` with 10 bytes of unknown meaning that never change |
 | wind | `31` | 7-8 battery (mV), 17 firmware, 25-28 two 315° components, 29-32 two 45° components (signed, 0.1 km/h) |
+| valve, thermostat | varies | 7-8 `FF 00`, then blocks of type, length and data |
 | base request | `08` | 1-4 base ID, then pairs of module number and a value of unknown meaning |
 
 Found by testing or inferred, so not certain:
