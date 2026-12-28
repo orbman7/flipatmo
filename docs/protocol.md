@@ -189,14 +189,16 @@ What modules do while the base is off was not tested.
 LEN | 00 station 90 7E | number, value | number, value | ... | CRC
 ```
 
-One pair for each paired module. In the 378 polls recorded here only two values came:
+One pair for each paired module. In the 378 polls recorded here of one weather station only two values came:
 
 - `AA`: the base heard the module. [L] It is not a level: it stayed the same for modules whose own link was
   between -66 and -104 dB.
 - `88`: the base did not hear it, as in byte 6 below. [L] Only the outdoor module had it, 33 times. 27 of them came
   within 6 minutes, when the link of that module fell from about -88 to -97 dB; in the same minutes it often missed the
   poll as well.
-- rtl_433's sample has `B0` and `B1`: unknown, perhaps a level in older versions. [G]
+- Other values are probably how the base hears the module: signed, dB, like the link in byte 6 below. [L] One poll of a
+  heating base had `BF BB B0` = -65, -69 and -80 dB, while these modules reported -61, -68 and -80 dB for the other
+  direction. `B0` and `B1` in rtl_433's sample would be -80 and -79 dB. `88` = -120 fits as well.
 
 ### Status and data of modules
 
@@ -272,7 +274,7 @@ published bits have errors, so none passes the checksum. What can be read, with 
 
 ## 7. Heating frames
 
-From four systems heard by chance, so the devices themselves are not confirmed: 159 frames of 11 radiator valves in
+From four systems heard by chance, so the devices themselves are not confirmed: 229 frames of 12 radiator valves in
 three systems and 151 frames of two other devices, probably thermostats. All fit this structure to the last byte. [C]
 
 | Byte | Content |
@@ -310,15 +312,16 @@ Offsets within the data. Main values, `0E`:
 | 7-8 | room temperature as the valve sees it, 0.01 °C [L] |
 | 9-10 | target temperature, 0.1 °C [L] |
 | 11-12 | temperature at the valve, 0.1 °C: up to 4 °C more near a hot radiator [L] |
-| 13 | heating demand in %: 0, 40 and 100 seen, 40 also with the room at its target [L] |
-| 14 | `10` or `00`, a state of the system: unknown. It can change and return within minutes, in each valve at another time. Boiler on or off? [G] Byte 3 of `20` is `10` or `18` with it, but can change a few frames earlier or later |
+| 13 | heating demand in %: 0, 40 and 100 seen: 100 with the room 0.5 °C below its target, 40 also with the room at its target [L] |
+| 14 | `10` or `00`, a state of the system: unknown. It can change and return within minutes, in each valve at another time, once right after the command `27` of the base, see below. Boiler on or off? [G] Byte 3 of `20` is `10` or `18` with it, but can change a few frames earlier or later |
 | 15-16 | number from the base, the same for all valves, see the poll below |
 | 17-18 | temperature of the room, 0.01 °C [L]: the average of two valves in the same room [C] |
 
 **Motor `29`:** bytes 1-2 and 3-4 are fixed for each valve and always 1121 to 1358 apart, probably the open and the
 closed end. Bytes 5-6 are the position between them, equal to 3-4 when closed. A valve that was closed
-without demand was 20 to 22 % open with a demand of 40. Bytes 7-8 are zero only when
-closed, 9-12 are fixed: unknown. [L]
+without demand was 20 to 22 % open with a demand of 40. With a demand
+of 100 one was fully open. [L] Bytes 7-8 are the opening in 0.1 %: 200, 225 and 1000 where the position gives 20.0,
+22.5 and 100.0 %. [C] One valve, 4.5 % open without demand, always had `00 D0` there: unknown. Bytes 9-12 are fixed: unknown.
 
 **Battery `30`:** bytes 1-2 (2871 to 3429) and 3-4 (1835 to 2474) are probably the voltage of two cells in mV, idle and
 with the motor running. Byte 5 grows with the difference, like an internal resistance. [L]
@@ -346,8 +349,14 @@ After the usual pairs, a heating base can send data to its devices:
 - `1B` is the room temperature in 0.01 °C, which the valve then has in bytes 17-18. [C]
 - `15` is the number that the valves then have in bytes 15-16. [C] Its meaning is unknown.
   Seen: 61 to 145, the same in two systems and different in a third at the same time. It stays the same for an hour or
-  more and then jumps, on one day 101, 123, 145. It is not the real outdoor temperature in 0.1 °C: it rose by 22
-  while modules nearby showed the same or 0.5 °C less. An outdoor sensor near a heat source is possible. [G]
+  more and then jumps, on one day 101, 123, 145, 113. So it is no counter. It is not the outdoor temperature in 0.1 °C or its
+  forecast: it was 3.8 to 7.4 °C above the real one, on a day without sun. It did not follow the demand of the valves
+  either. Perhaps it is not a temperature at all. [G]
+- `27` was sent once to all valves, but not to the thermostat, each time with the value `24 00` = 36. In the next frames of
+  the valves byte 14 of `0E` went from `10` to `00`, and a valve that was still closed with a demand of 100 was open within a
+  minute. [L] The meaning is unknown.
+- A poll probably has data for five modules at most. The others follow in the next cycle, in a poll that lists only
+  the first three modules. Seen twice in a system with nine. [L]
 - The second form was seen once: probably block `20` with the same number, 81. [L] The rest is unknown.
 - The first type byte (`20`, `25`) is far above any module number seen (up to `0C`), which shows where the list ends.
 
@@ -399,7 +408,8 @@ rtl_433 -f 868.95M -s 1024k -R 0 -X 'n=netatmo,m=FSK_PCM,s=10,l=10,r=800,preambl
 | Valve and thermostat values | frames of a known device while its target changes and while it heats |
 | Number sent to all valves (`15`) | recording for a day to see when it jumps, or the values in the Netatmo app of such a system |
 | Byte 5 (`7D` or `00`), bytes 9-16, 18-21 | frames of other models and firmware versions |
-| Poll values `B0`, `B1` | polls of other base versions |
+| Are poll values other than `AA` and `88` dB? | more such polls, together with the link of the same modules |
+| Command `27` | polls and valve frames from before and after it, with other values than 36 |
 | Constants of indoor modules | more modules, with their serial numbers and CO2 offsets |
 | Origin of sync word and station byte | both for more stations, with their MAC addresses |
 | Pairing: frames, and the frequency in Europe | recording around 869.8 MHz while adding a module |
