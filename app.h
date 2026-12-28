@@ -54,7 +54,6 @@
 #define CO2_RECENT_MS (20 * 60 * 1000) /* the same for CO2 values, which come less often */
 #define IN_REACH_MS \
     30000 /* not heard since: out of reach, and stations go to the end of the list */
-#define NEAR_MS       60000 /* an older signal does not tell how near a device is */
 #define NEARER_DB     6 /* a smaller difference between two devices means little */
 #define REFRESH_MS    500
 #define BASE_ROW_MS   (10 * 60 * 1000) /* a base station sends every 6 s */
@@ -66,7 +65,7 @@
 #define EVENT_FRAME   1
 #define EVENT_WAKE    2 /* a key ends the screensaver */
 #define RSSI_HISTORY  6
-#define RSSI_FRAMES   4 /* about 25 s, a device sends every 6 s */
+#define RSSI_FRAMES   3 /* about 20 s, a device sends every 6 s; fewer would be too jumpy */
 
 typedef enum {
     ViewIdMain,
@@ -354,7 +353,6 @@ uint32_t sensor_age(const Sensor* sensor);
 Sensor* sensor_find(App* app, uint32_t id);
 typedef bool (*SensorFilter)(const App* app, const Sensor* sensor);
 bool in_reach(const App* app, const Sensor* sensor);
-bool heard_lately(const App* app, const Sensor* sensor);
 const Sensor* nearest_sensor(const App* app, SensorFilter filter, uint32_t preferred);
 bool nearest_is_clear(const App* app, const Sensor* nearest);
 bool co2_is_high(const App* app, const Sensor* sensor);

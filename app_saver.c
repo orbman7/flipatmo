@@ -28,7 +28,7 @@ static bool can_show(const App* app, const Sensor* sensor) {
  * holds the mutex. */
 static const Sensor* nearest(App* app) {
     const Sensor* usual = sensor_find(app, app->saver_usual_id);
-    bool usual_silent = usual && !(can_show(app, usual) && heard_lately(app, usual));
+    bool usual_silent = usual && !(can_show(app, usual) && in_reach(app, usual));
     uint32_t preferred = usual_silent ? app->saver_id : app->saver_usual_id;
     const Sensor* best = nearest_sensor(app, can_show, preferred);
     app->saver_id = best ? best->data.id : 0;

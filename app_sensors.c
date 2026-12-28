@@ -36,12 +36,6 @@ bool in_reach(const App* app, const Sensor* sensor) {
     return furi_get_tick() - sensor->last_seen <= IN_REACH_MS;
 }
 
-/* Devices send every 6 s, so one that was not heard for a while may be far away now. */
-bool heard_lately(const App* app, const Sensor* sensor) {
-    UNUSED(app);
-    return furi_get_tick() - sensor->last_seen <= NEAR_MS;
-}
-
 /* The nearest one of those that pass the filter, NULL if there is none.  Devices not heard
  * lately come last.  The preferred one, if there is one, only loses to one that is clearly
  * nearer.  The caller holds the mutex. */
@@ -52,7 +46,7 @@ const Sensor* nearest_sensor(const App* app, SensorFilter filter, uint32_t prefe
         const Sensor* sensor = &app->sensors[i];
         if(!filter(app, sensor)) continue;
         int score = sensor->rssi;
-        if(!heard_lately(app, sensor)) score -= 1000;
+        if(!in_reach(app, sensor)) score -= 1000;
         if(sensor->data.id == preferred) score += NEARER_DB;
         if(!best || score > best_score) {
             best = sensor;
@@ -66,7 +60,7 @@ const Sensor* nearest_sensor(const App* app, SensorFilter filter, uint32_t prefe
 bool nearest_is_clear(const App* app, const Sensor* nearest) {
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
         const Sensor* sensor = &app->sensors[i];
-        if(sensor == nearest || !heard_lately(app, sensor)) continue;
+        if(sensor == nearest || !in_reach(app, sensor)) continue;
         if(nearest->rssi - sensor->rssi < NEARER_DB) return false;
     }
     return true;
