@@ -672,37 +672,35 @@ int main(void) {
     assert(heard.first.id == 0x0012347e && heard.first.sync == 0xe9c8);
     assert(heard.last.id == 0x015a9102 && heard.last.sync == 0xd391);
 
-    /* List grouped by station, whatever order the devices are heard in. */
-    static const NetatmoReading station[7] = {
-        {.id = 0x00000001, .kind = NetatmoKindBase, .sync = 0xe9c8},
-        {.id = 0x01000002, .kind = NetatmoKindModule, .sync = 0xe9c8},
-        {.id = 0x01000003, .kind = NetatmoKindIndoor, .sync = 0xe9c8},
-        {.id = 0x01000004, .kind = NetatmoKindOther, .sync = 0xe9c8},
-        {.id = 0x00000009, .kind = NetatmoKindBase, .sync = 0xd391},
-        {.id = 0x01000001, .kind = NetatmoKindOutdoor, .sync = 0xd391},
-        {.id = 0x01000005, .kind = NetatmoKindWind, .sync = 0xd391},
-    };
-    for(int round = 0; round < 2000; ++round) {
-        int order[7] = {0, 1, 2, 3, 4, 5, 6};
-        for(int i = 6; i > 0; --i) {
-            int k = rnd() % (i + 1);
-            int swap = order[i];
-            order[i] = order[k];
-            order[k] = swap;
+    /* List grouped by station, whatever order the devices are stored in. */
+    {
+        static const NetatmoListItem station[8] = {
+            {.id = 1, .sync = 0x5678, .first = 5, .base = true},
+            {.id = 0x01000009, .sync = 0x5678, .first = 7, .place = 1},
+            {.id = 0x01000002, .sync = 0x5678, .first = 2, .place = 2, .active = true},
+            {.id = 0x01000001, .sync = 0x5678, .first = 6},
+            {.id = 0x01000003, .sync = 0x5678, .first = 3},
+            {.id = 9, .sync = 0xd391, .first = 4, .base = true, .active = true},
+            {.id = 0x01000005, .sync = 0xd391, .first = 8},
+            {.id = 0x01000004, .sync = 0x1234, .first = 1},
+        };
+        for(int round = 0; round < 2000; ++round) {
+            NetatmoListItem items[8];
+            memcpy(items, station, sizeof(items));
+            bool silent = round % 2; /* the first station */
+            items[2].active = !silent;
+            for(int i = 7; i > 0; --i) {
+                int k = rnd() % (i + 1);
+                NetatmoListItem swap = items[i];
+                items[i] = items[k];
+                items[k] = swap;
+            }
+            uint8_t order[8];
+            netatmo_list_order(items, 8, order);
+            static const uint8_t rows[2][8] = {{0, 1, 2, 3, 4, 5, 6, 7}, {5, 6, 7, 0, 1, 2, 3, 4}};
+            for(int i = 0; i < 8; ++i)
+                assert(items[order[i]].id == station[rows[silent][i]].id);
         }
-        const NetatmoReading* list[7];
-        for(uint8_t n = 0; n < 7; ++n) {
-            const NetatmoReading* added = &station[order[n]];
-            uint8_t pos = netatmo_list_position(list, n, added);
-            assert(pos <= n);
-            for(uint8_t i = n; i > pos; --i)
-                list[i] = list[i - 1];
-            list[pos] = added;
-        }
-        /* The station heard first is on top; inside, the order is fixed. */
-        bool first = order[0] < 4;
-        for(int i = 0; i < 7; ++i)
-            assert(list[i] == &station[first ? i : (i + 4) % 7]);
     }
 
     /* Names: bad lines are skipped, the first name of a device counts. */

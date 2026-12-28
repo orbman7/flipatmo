@@ -171,14 +171,23 @@ bool netatmo_decode_frame(const uint8_t* frame, size_t size, NetatmoReading* out
  * (below 3.5 V) its frames without CO2 look like those of an outdoor module. */
 void netatmo_as_indoor(NetatmoReading* reading);
 
+/* What the order of the list depends on, for one device */
+typedef struct {
+    uint32_t id;
+    uint32_t first; /* number in the order of the first frames, unique */
+    uint16_t sync; /* the same for a base and its modules */
+    uint8_t place; /* among the modules in the polls of the base, from 1; 0 = not known */
+    bool base;
+    bool active; /* heard lately */
+} NetatmoListItem;
+
 /*
- * Where to insert a new device in a list grouped by station (same sync word):
- * the base first, then its modules by ID.  A new station goes to the end.
+ * The order of the list: a base and its modules form a group, and the group heard first
+ * is on top.  Groups of which no device was heard lately come last.  In a group, the base
+ * comes first, then the modules as in its polls, then the others by ID.
+ * order: gets the index of the item for each row.
  */
-uint8_t netatmo_list_position(
-    const NetatmoReading* const* list,
-    uint8_t count,
-    const NetatmoReading* added);
+void netatmo_list_order(const NetatmoListItem* items, uint8_t count, uint8_t* order);
 
 /* How often a base station polls its modules, from the times of the polls heard.  Weather
  * stations: 6.41 s, heating systems: 10.76 s. */

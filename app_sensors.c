@@ -3,7 +3,7 @@
 
 #include <notification/notification_messages.h>
 
-/* The same limit everywhere, except for CO2: old values, silent devices, the screensaver */
+/* The same limit everywhere, except for CO2: old values, the screensaver */
 bool is_recent(uint32_t tick) {
     return furi_get_tick() - tick <= RECENT_MS;
 }
@@ -98,54 +98,55 @@ static void remove_sensor_at(App* app, uint8_t index) {
     }
 }
 
-/* Insert a device into its part of the list: first the active devices, then the silent
- * ones, each part grouped by station.  The same device stays selected, also on its
- * open detail page, unless the cursor shall stay at the top.  The caller holds the mutex
- * and made sure that there is room. */
-static Sensor* insert_sensor(App* app, const Sensor* added, bool stay_at_top) {
-    const NetatmoReading* list[SENSOR_MAX];
-    uint8_t first = 0;
-    uint8_t count = 0;
-    for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        if(app->sensors[i].silent == added->silent) {
-            list[count++] = &app->sensors[i].data;
-        } else if(added->silent) {
-            first++;
-        }
-    }
-    uint8_t pos = first + netatmo_list_position(list, count, &added->data);
-    for(uint8_t i = app->sensor_count; i > pos; --i)
-        app->sensors[i] = app->sensors[i - 1];
-    if(app->sensor_count > 0 && pos <= app->selected && !stay_at_top) app->selected++;
-    app->sensor_count++;
-    app->sensors[pos] = *added;
-    return &app->sensors[pos];
-}
-
 /* In the list, a cursor at the top stays there, so that active devices stay in sight.
  * A device that the user picked further down stays selected. */
 static bool cursor_at_top(const App* app) {
     return app->list_shown && app->selected == 0 && !app->picked;
 }
 
-/* Move devices that fell silent down, and those heard again up. */
+/* Put the list in order, see netatmo_list_order().  The same device stays selected, also on
+ * its open detail page, unless the cursor shall stay at the top.  The caller holds the
+ * mutex. */
+static void sort_sensors(App* app) {
+    NetatmoListItem items[SENSOR_MAX];
+    uint8_t order[SENSOR_MAX];
+    uint32_t now = furi_get_tick();
+    for(uint8_t i = 0; i < app->sensor_count; ++i) {
+        const Sensor* sensor = &app->sensors[i];
+        items[i] = (NetatmoListItem){
+            .id = sensor->data.id,
+            .first = sensor->first,
+            .sync = sensor->data.sync,
+            .place = sensor->place,
+            .base = sensor->data.kind == NetatmoKindBase,
+            .active = now - sensor->last_seen <= LIST_ACTIVE_MS,
+        };
+    }
+    netatmo_list_order(items, app->sensor_count, order);
+
+    uint8_t selected = app->selected;
+    if(!cursor_at_top(app)) {
+        for(uint8_t i = 0; i < app->sensor_count; ++i) {
+            if(order[i] == app->selected) selected = i;
+        }
+    }
+    app->selected = selected;
+    for(uint8_t i = 0; i < app->sensor_count; ++i) {
+        /* A device from further up was swapped to a place further down. */
+        uint8_t from = order[i];
+        while(from < i)
+            from = order[from];
+        if(from == i) continue;
+        Sensor moved = app->sensors[i];
+        app->sensors[i] = app->sensors[from];
+        app->sensors[from] = moved;
+    }
+}
+
+/* Called regularly, as stations fall silent. */
 void arrange_sensors(App* app) {
     furi_mutex_acquire(app->mutex, FuriWaitForever);
-    for(uint8_t i = 0; i < app->sensor_count;) {
-        bool silent = !is_recent(app->sensors[i].last_seen);
-        if(app->sensors[i].silent == silent) {
-            i++;
-            continue;
-        }
-        Sensor moved = app->sensors[i];
-        bool top = cursor_at_top(app);
-        bool follow = app->selected == i && !top;
-        moved.silent = silent;
-        remove_sensor_at(app, i);
-        const Sensor* sensor = insert_sensor(app, &moved, top);
-        if(follow) app->selected = sensor - app->sensors;
-        i = 0; /* the others have moved */
-    }
+    sort_sensors(app);
     furi_mutex_release(app->mutex);
 }
 
@@ -186,7 +187,7 @@ bool is_linked(const NetatmoReading* base, const NetatmoReading* data, uint8_t l
            (data->id & 0xFF) == base->links[link].module;
 }
 
-/* Keep what a base says about its modules, also if bases are hidden. */
+/* Keep what a base says about its modules, and in which order, also if bases are hidden. */
 void note_answers(App* app, const NetatmoReading* base) {
     furi_mutex_acquire(app->mutex, FuriWaitForever);
     uint32_t now = furi_get_tick();
@@ -194,6 +195,7 @@ void note_answers(App* app, const NetatmoReading* base) {
         Sensor* sensor = &app->sensors[i];
         for(uint8_t link = 0; link < base->link_count; ++link) {
             if(!is_linked(base, &sensor->data, link)) continue;
+            sensor->place = link + 1;
             /* What was before a long break says nothing about now. */
             if(!is_recent(sensor->last_answer)) sensor->answers = (NetatmoAnswers){0};
             netatmo_answer_add(&sensor->answers, base->links[link].value);
@@ -222,10 +224,12 @@ bool apply_frame(App* app, const RxFrame* frame) {
             furi_mutex_release(app->mutex);
             return false;
         }
-        bool top = cursor_at_top(app);
         if(app->sensor_count >= SENSOR_MAX) remove_sensor_at(app, oldest_sensor(app));
-        Sensor added = {.used = true, .data = *in};
-        sensor = insert_sensor(app, &added, top);
+        sensor = &app->sensors[app->sensor_count++]; /* sorted below */
+        memset(sensor, 0, sizeof(Sensor));
+        sensor->used = true;
+        sensor->data = *in;
+        sensor->first = app->sensors_added++;
     } else if(
         in->kind == NetatmoKindModule ||
         (in->kind == NetatmoKindOther && sensor->data.kind != NetatmoKindModule &&
@@ -278,8 +282,8 @@ bool apply_frame(App* app, const RxFrame* frame) {
     sensor->frames++;
     app->frames_total++;
 
+    sort_sensors(app);
     furi_mutex_release(app->mutex);
-    arrange_sensors(app);
     return is_new;
 }
 

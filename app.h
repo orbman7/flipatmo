@@ -49,22 +49,23 @@
 #define CO2_ALERT_STEP    200
 #define CO2_ALERT_DEFAULT 1600
 
-#define SENSOR_MAX    24 /* a few stations with their modules */
-#define RECENT_MS     (15 * 60 * 1000) /* older values and devices not heard since are marked */
-#define CO2_RECENT_MS (20 * 60 * 1000) /* the same for CO2 values, which come less often */
-#define NEAR_MS       60000 /* an older signal does not tell how near a device is */
-#define NEARER_DB     6 /* a smaller difference between two devices means little */
-#define REFRESH_MS    500
-#define BASE_ROW_MS   (10 * 60 * 1000) /* a base station sends every 6 s */
-#define BASE_LOST_MS  60000
+#define SENSOR_MAX     24 /* a few stations with their modules */
+#define RECENT_MS      (15 * 60 * 1000) /* older values are marked */
+#define CO2_RECENT_MS  (20 * 60 * 1000) /* the same for CO2 values, which come less often */
+#define LIST_ACTIVE_MS 30000 /* stations not heard since go to the end of the list */
+#define NEAR_MS        60000 /* an older signal does not tell how near a device is */
+#define NEARER_DB      6 /* a smaller difference between two devices means little */
+#define REFRESH_MS     500
+#define BASE_ROW_MS    (10 * 60 * 1000) /* a base station sends every 6 s */
+#define BASE_LOST_MS   60000
 /* Mark next to the ID after a frame.  It goes at the first refresh after this
  * time, so it shows for 2 s (long frames: 3 s) on average. */
-#define HEARD_MS      (2000 - REFRESH_MS / 2)
-#define HEARD_LONG_MS (3000 - REFRESH_MS / 2)
-#define EVENT_FRAME   1
-#define EVENT_WAKE    2 /* a key ends the screensaver */
-#define RSSI_HISTORY  6
-#define RSSI_FRAMES   4 /* about 25 s, a device sends every 6 s */
+#define HEARD_MS       (2000 - REFRESH_MS / 2)
+#define HEARD_LONG_MS  (3000 - REFRESH_MS / 2)
+#define EVENT_FRAME    1
+#define EVENT_WAKE     2 /* a key ends the screensaver */
+#define RSSI_HISTORY   6
+#define RSSI_FRAMES    4 /* about 25 s, a device sends every 6 s */
 
 typedef enum {
     ViewIdMain,
@@ -115,7 +116,8 @@ typedef enum {
 
 typedef struct {
     bool used;
-    bool silent; /* in the lower part of the list, see arrange_sensors() */
+    uint32_t first; /* number in the order of the first frames */
+    uint8_t place; /* in the polls of its base, from 1; 0 = not known */
     NetatmoReading data; /* merged from all frame types of this sensor */
     uint16_t co2_ppm; /* 0 = module not calibrated */
     float wind_max_kmh; /* highest value received since the app started */
@@ -199,6 +201,7 @@ typedef struct {
 
     Sensor sensors[SENSOR_MAX];
     uint8_t sensor_count;
+    uint32_t sensors_added; /* since the app started */
     uint8_t selected;
     bool picked; /* by the user, below the top of the list */
     bool list_shown;

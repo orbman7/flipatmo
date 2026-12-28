@@ -211,19 +211,42 @@ void netatmo_as_indoor(NetatmoReading* reading) {
     if(reading->kind == NetatmoKindOutdoor) reading->kind = NetatmoKindIndoor;
 }
 
-uint8_t netatmo_list_position(
-    const NetatmoReading* const* list,
-    uint8_t count,
-    const NetatmoReading* added) {
-    uint8_t pos = 0;
-    while(pos < count && list[pos]->sync != added->sync)
-        pos++;
-    for(; pos < count && list[pos]->sync == added->sync; ++pos) {
-        bool base = list[pos]->kind == NetatmoKindBase;
-        bool added_base = added->kind == NetatmoKindBase;
-        if(added_base != base ? added_base : added->id < list[pos]->id) break;
+/* The group of an item: when its first device was heard, and whether any was heard lately */
+static uint32_t
+    list_group(const NetatmoListItem* items, uint8_t count, uint16_t sync, bool* active) {
+    uint32_t first = UINT32_MAX;
+    *active = false;
+    for(uint8_t i = 0; i < count; ++i) {
+        if(items[i].sync != sync) continue;
+        if(items[i].first < first) first = items[i].first;
+        *active |= items[i].active;
     }
-    return pos;
+    return first;
+}
+
+static bool list_before(
+    const NetatmoListItem* items,
+    uint8_t count,
+    const NetatmoListItem* a,
+    const NetatmoListItem* b) {
+    if(a->sync != b->sync) {
+        bool a_active, b_active;
+        uint32_t a_first = list_group(items, count, a->sync, &a_active);
+        uint32_t b_first = list_group(items, count, b->sync, &b_active);
+        return a_active != b_active ? a_active : a_first < b_first;
+    }
+    if(a->base != b->base) return a->base;
+    if(a->place != b->place) return a->place && (!b->place || a->place < b->place);
+    return a->id < b->id;
+}
+
+void netatmo_list_order(const NetatmoListItem* items, uint8_t count, uint8_t* order) {
+    for(uint8_t i = 0; i < count; ++i) {
+        uint8_t pos = i;
+        for(; pos > 0 && list_before(items, count, &items[i], &items[order[pos - 1]]); --pos)
+            order[pos] = order[pos - 1];
+        order[pos] = i;
+    }
 }
 
 const char* netatmo_kind_name(NetatmoKind kind) {

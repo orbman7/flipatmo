@@ -52,8 +52,9 @@ The detail page shows at the top the link to the base, the share of answers that
 battery: 4.2 V is 0%, 6.0 V is 100%, and half of that for the outdoor module, which has two cells instead of
 four. The value next to the dish at the bottom is the signal at the Flipper.
 
-Devices are grouped by station, and several stations can be in range. Devices not heard
-for 15 minutes move below the active ones. Frames with impossible values are ignored.
+Devices are grouped by station, and the station heard first is on top. In a group, the base comes first, then its
+modules in the order in which the base polls them. A station of which nothing was heard for 30 seconds moves
+to the end of the list. Frames with impossible values are ignored.
 
 ### Locate module
 
