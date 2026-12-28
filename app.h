@@ -58,9 +58,9 @@
 #define BASE_ROW_MS   (10 * 60 * 1000) /* a base station sends every 6 s */
 #define BASE_LOST_MS  60000
 /* Mark next to the ID after a frame.  It goes at the first refresh after this
- * time, so it shows for 1.5 s (long frames: 2 s) on average. */
-#define HEARD_MS      (1500 - REFRESH_MS / 2)
-#define HEARD_LONG_MS (2000 - REFRESH_MS / 2)
+ * time, so it shows for 2 s (long frames: 3 s) on average. */
+#define HEARD_MS      (2000 - REFRESH_MS / 2)
+#define HEARD_LONG_MS (3000 - REFRESH_MS / 2)
 #define EVENT_FRAME   1
 #define EVENT_WAKE    2 /* a key ends the screensaver */
 #define RSSI_HISTORY  6

@@ -42,7 +42,7 @@ Signs in the list:
 - `O` outdoor, `I` indoor, `W` wind, `B` base, `M` module without a full reading
   yet, `?` unknown frame.
 - Small clock: the value is more than 15 minutes old (CO2: 20 minutes), also on the detail page.
-- Small circle: a frame has just arrived. Radio symbol: a long one, such as a
+- Small circle: a frame has just arrived. Envelope: a long one, such as a
   full reading.
 - Battery and wireless symbol: battery level and how well the module probably
   hears its base station, as sent by the module. Warning sign: the base probably missed answers of the
