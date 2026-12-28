@@ -405,7 +405,7 @@ void draw_main(Canvas* canvas, void* context) {
 
     canvas_clear(canvas);
     canvas_set_color(canvas, ColorBlack);
-    const char* title = app->region_us ? "Netatmo 916.0" : "Netatmo 868.9";
+    const char* title = app->region_us ? "Netatmo 916.0" : "Netatmo 869.0";
     char status[24];
     if(!radio_ok) {
         snprintf(status, sizeof(status), "radio error");

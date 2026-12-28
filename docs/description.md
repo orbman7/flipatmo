@@ -1,6 +1,6 @@
 # Netatmo Weather
 
-An unofficial receiver for the radio modules of the Netatmo Weather Station (868.95 MHz). It never transmits and needs no extra hardware.
+An unofficial receiver for the radio modules of the Netatmo Weather Station (869.0 MHz). It never transmits and needs no extra hardware.
 
 - Outdoor module: temperature, humidity, battery.
 - Additional indoor modules: the same and, after a calibration, estimated CO2.

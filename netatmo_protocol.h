@@ -1,5 +1,5 @@
 /*
- * Netatmo Weather Station module radio protocol (868.95 MHz, 2-FSK).
+ * Netatmo Weather Station module radio protocol (869.0 MHz, 2-FSK).
  *
  * On air:  0xAA preamble | 16-bit sync word | LEN | LEN payload bytes | CRC16
  *

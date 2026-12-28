@@ -1,5 +1,5 @@
 /*
- * Netatmo Weather Station receiver for Flipper Zero (868.95 MHz).
+ * Netatmo Weather Station receiver for Flipper Zero (869.0 MHz).
  *
  * Passively receives the 2-FSK link between a Netatmo base station and its
  * outdoor / indoor / wind modules with the internal CC1101 and shows the values.

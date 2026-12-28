@@ -3,7 +3,7 @@
 ![App icon](icon.png)
 
 An unofficial app that receives the modules of a **Netatmo Weather Station** on
-868.95 MHz with the Flipper's internal radio. It never transmits.
+869.0 MHz with the Flipper's internal radio. It never transmits.
 
 | Device | Shown |
 | --- | --- |
@@ -218,6 +218,8 @@ Found by testing or inferred, so not certain:
 - **Sync word**: seems to differ per station, so the app accepts any and relies on
   the CRC. rtl_433 expects `E712`;
   [issue 3649](https://github.com/merbanan/rtl_433/issues/3649) shows `8E4B`.
+- **Frequency**: often given as 868.95 MHz, but 868.99 MHz works best and Netatmo's EU declarations
+  suggest 869.0 MHz, see [docs/protocol.md](docs/protocol.md).
 - **Bit rate**: sources give 97.6, 100 and 117.6 kbit/s. The test station works best
   at 100.8 kbit/s and 868.99 MHz. The app starts there and then tries the others.
 - **Indoor or outdoor**: both send the same frame. A battery below 3.5 V

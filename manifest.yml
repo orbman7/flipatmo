@@ -5,6 +5,6 @@ sourcecode:
   location:
     origin: https://github.com/orbman7/flipper-netatmo-weather.git
     commit_sha: "0000000000000000000000000000000000000000"
-short_description: Receive Netatmo weather station modules (868.95 MHz)
+short_description: Receive Netatmo weather station modules (869.0 MHz)
 description: "@docs/description.md"
 changelog: "@docs/changelog.md"
