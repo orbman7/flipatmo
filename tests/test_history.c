@@ -477,6 +477,30 @@ int main(int argc, char** argv) {
         assert(link->all.total == 450 && link->missed[0] == link->total[0] && link->total[0] > 99);
     }
 
+    /* Clock of a heating module: the latest one counts, a cut frame has none. */
+    {
+        static const char frame[] =
+            "39011291027DB9FF000E10008200128200150014000000001651000D080000006B200809051F090011223344"
+            "5566778822080250023B101B0000CE46";
+        static const char* const times[] = {"09:08:30", "09:08:35", "09:08:20"};
+        NetatmoReport* report = calloc(1, sizeof(NetatmoReport));
+        char line[256];
+        for(uint8_t i = 0; i < 3; ++i) {
+            snprintf(
+                line,
+                sizeof(line),
+                "2026-11-20 %s,01129102,Thermostat,,,,,,,4155,-71,-90,target 13.0 number 81 data %s",
+                times[i],
+                frame);
+            assert(netatmo_record_parse(line, &r) && r.clock);
+            netatmo_report_add(report, &r);
+        }
+        assert(report->count == 1 && report->modules[0].clock_offset == -3);
+        line[strlen(line) - 1] = 0;
+        assert(netatmo_record_parse(line, &r) && !r.clock);
+        free(report);
+    }
+
     /* Heat demand of the valves of a base; a valve counts for 15 minutes. */
     {
         static const char* const lines[] = {

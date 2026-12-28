@@ -196,6 +196,40 @@ static void test_heating(void) {
         !(r.fields & NetatmoFieldBattery) && netatmo_reading_system(&r) == NetatmoSystemHeating);
     before = r;
 
+    /* Its clock: 2026-12-31 23:30:00 UTC is the next year in local time. */
+    uint8_t size = heating_frame(frame, motor, sizeof(motor));
+    uint8_t* clock = &frame[size - 2 - 8];
+    const uint32_t utc = 1798759800u;
+    memcpy(
+        clock,
+        (const uint8_t[]){
+            (uint8_t)utc, (uint8_t)(utc >> 8), (uint8_t)(utc >> 16), utc >> 24, 5, 30, 0},
+        7);
+    assert(netatmo_frame_clock(frame, size) == utc - 946684800u + 3600 + 5);
+    clock[6] = 18; /* five hours behind */
+    assert(netatmo_frame_clock(frame, size) == utc - 946684800u - 5 * 3600 + 5);
+    assert(!netatmo_frame_clock(frame, size - 1u)); /* cut off */
+    clock[6] = 24;
+    assert(!netatmo_frame_clock(frame, size));
+    assert(r.clock);
+    static const struct {
+        int32_t seconds;
+        const char* text;
+    } offsets[] = {
+        {0, "0s"},
+        {3, "+3s"},
+        {-9, "-9s"},
+        {-130, "-2m"},
+        {3602, "+1h"},
+        {-3597, "-1h"},
+        {19800, "+5h30m"},
+        {-864000, "-10d"},
+        {INT32_MIN, "-24855d"}};
+    for(size_t i = 0; i < sizeof(offsets) / sizeof(offsets[0]); ++i) {
+        netatmo_offset_format(offsets[i].seconds, row, sizeof(row));
+        assert(!strcmp(row, offsets[i].text));
+    }
+
     /* The battery comes in another frame. */
     uint8_t battery[21 + 8];
     memcpy(battery, motor, 21);

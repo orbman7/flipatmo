@@ -914,7 +914,7 @@ void draw_detail(Canvas* canvas, void* context) {
     if(data->fields & NetatmoFieldFirmware) {
         snprintf(line + length, sizeof(line) - length, " fw%u", data->firmware);
     }
-    draw_tiny(canvas, 2, 61, line);
+    if(!data->clock) draw_tiny(canvas, 2, 61, line);
 
     /* Number of frames, and how well the Flipper receives them */
     snprintf(line, sizeof(line), "#%lu", (unsigned long)sensor.frames);
@@ -931,6 +931,15 @@ void draw_detail(Canvas* canvas, void* context) {
     x -= strlen(line) * 6;
     canvas_draw_str(canvas, x, 61, line);
     canvas_draw_xbm(canvas, x - 10, 53, 9, 9, dish);
+
+    if(data->clock) { /* of a heating module; there is no room for the sync word as well */
+        char offset[12];
+        netatmo_offset_format(sensor.clock_offset, offset, sizeof(offset));
+        snprintf(line, sizeof(line), "offset %s", offset);
+        const char* text = line;
+        if(2 + strlen(line) * 4 > (size_t)(x - 10)) text = offset;
+        draw_tiny(canvas, 2, 61, text);
+    }
 }
 
 bool main_input_callback(InputEvent* event, void* context) {

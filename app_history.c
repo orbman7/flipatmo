@@ -360,6 +360,18 @@ static void draw_report_summary(Canvas* canvas, const NetatmoReportModule* modul
         if(canvas_string_width(canvas, text) > free_width) text += strlen(name);
         canvas_draw_str_aligned(canvas, 126, 44, AlignRight, AlignBottom, text);
     }
+    if(module->clock_time) { /* the strongest signal then needs to fit in one line */
+        char offset[12];
+        netatmo_offset_format(module->clock_offset, offset, sizeof(offset));
+        snprintf(line, sizeof(line), "Clock offset: %s", offset);
+        canvas_draw_str(canvas, 2, 63, line);
+        if(!module->strongest) return;
+        netatmo_time_pretty(module->strongest_time, false, time, sizeof(time));
+        snprintf(line, sizeof(line), "Best %d dBm", module->strongest);
+        canvas_draw_str(canvas, 2, 54, line);
+        canvas_draw_str_aligned(canvas, 126, 54, AlignRight, AlignBottom, time);
+        return;
+    }
     if(!module->strongest) return;
     canvas_draw_str(canvas, 2, 54, "Strongest signal (closest):");
     netatmo_time_pretty(module->strongest_time, false, time, sizeof(time));

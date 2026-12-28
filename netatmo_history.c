@@ -128,6 +128,26 @@ static void
     if(named_tenths(text, name, &record->value[metric])) record->metrics |= 1 << metric;
 }
 
+/* The clock in a frame saved as hex */
+static uint32_t parse_clock(const char* text) {
+    const char* pos = strstr(text, " data ");
+    if(!pos) return 0;
+    uint8_t frame[NETATMO_FRAME_MAX];
+    size_t digits = 0;
+    for(pos += 6; digits < sizeof(frame) * 2; ++pos, ++digits) {
+        uint8_t digit;
+        if(*pos >= '0' && *pos <= '9') {
+            digit = *pos - '0';
+        } else if(*pos >= 'A' && *pos <= 'F') {
+            digit = *pos - 'A' + 10;
+        } else {
+            break;
+        }
+        frame[digits / 2] = digits % 2 ? frame[digits / 2] | digit : digit << 4;
+    }
+    return netatmo_frame_clock(frame, digits / 2);
+}
+
 bool netatmo_record_parse(const char* line, NetatmoRecord* record) {
     memset(record, 0, sizeof(*record));
     record->demand = NETATMO_DEMAND_UNKNOWN;
@@ -190,6 +210,7 @@ bool netatmo_record_parse(const char* line, NetatmoRecord* record) {
         if(named_tenths(pos, "demand ", &demand) && demand >= 0 && demand <= 1000) {
             record->demand = (uint8_t)(demand / 10);
         }
+        record->clock = parse_clock(pos);
     }
     if(pos && record->kind == NetatmoKindBase) {
         record->links = pos;
@@ -458,6 +479,10 @@ void netatmo_report_add(NetatmoReport* report, const NetatmoRecord* record) {
     }
     if(record->cycle_ms && (!module->cycle_ms || record->cycle_ms < module->cycle_ms)) {
         module->cycle_ms = record->cycle_ms;
+    }
+    if(record->clock && record->time >= module->clock_time) {
+        module->clock_time = record->time;
+        module->clock_offset = (int32_t)(record->clock - record->time);
     }
     module->records++;
     if(record->rssi &&

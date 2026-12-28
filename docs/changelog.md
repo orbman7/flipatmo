@@ -7,6 +7,7 @@ Unreleased:
 - Target temperature of thermostats (experimental), and of valves in the list.
 - *Locate module*: empty bar when a device is out of reach.
 - Screensaver: switches faster to a nearer device.
+- Valves and thermostats: offset of their clock on the detail page and in the history report.
 - Unchanged data of heating bases is saved again after 5 minutes.
 - US frequency corrected to 916.0 MHz; the European one is shown as 869.0 MHz.
 

@@ -147,6 +147,54 @@ static bool decode_wind(const uint8_t* b, NetatmoReading* out) {
     return true;
 }
 
+#define DAY  (24 * 60 * 60)
+#define HOUR (60 * 60)
+
+uint32_t netatmo_frame_clock(const uint8_t* frame, size_t size) {
+    if(size < 11 || size < (size_t)frame[0] + 3) return 0;
+    if(frame[5] != 0x7d || frame[7] != 0xff || frame[8] != 0x00) return 0;
+    const size_t end = (size_t)frame[0] + 1;
+    for(size_t pos = 9; pos + 2 <= end; pos += 2 + frame[pos + 1]) {
+        const uint8_t* d = &frame[pos + 2];
+        if(frame[pos] != 0x0d || frame[pos + 1] != 8) continue;
+        if(pos + 10 > end) return 0;
+        /* Unix time, then second, minute and hour in local time */
+        uint32_t utc = d[0] | (d[1] << 8) | (d[2] << 16) | ((uint32_t)d[3] << 24);
+        if(utc < 946684800u + DAY || d[4] > 59 || d[5] > 59 || d[6] > 23) return 0; /* not set */
+        utc -= 946684800u;
+        int32_t zone = d[6] * HOUR + d[5] * 60 + d[4] - (int32_t)(utc % DAY);
+        if(zone < -11 * HOUR) zone += DAY; /* the next day there */
+        if(zone > 13 * HOUR) zone -= DAY;
+        return utc + zone;
+    }
+    return 0;
+}
+
+void netatmo_offset_format(int32_t seconds, char* out, size_t size) {
+    const char sign = seconds < 0 ? '-' : '+';
+    const uint32_t s = seconds < 0 ? 0u - (uint32_t)seconds : (uint32_t)seconds;
+    const uint32_t minutes = (s + 30) / 60;
+    if(!s) {
+        snprintf(out, size, "0s");
+    } else if(s < 100) {
+        snprintf(out, size, "%c%lus", sign, (unsigned long)s);
+    } else if(minutes < 60) {
+        snprintf(out, size, "%c%lum", sign, (unsigned long)minutes);
+    } else if(minutes >= 24 * 60) {
+        snprintf(out, size, "%c%lud", sign, (unsigned long)(minutes / (24 * 60)));
+    } else if(minutes % 60) {
+        snprintf(
+            out,
+            size,
+            "%c%luh%lum",
+            sign,
+            (unsigned long)(minutes / 60),
+            (unsigned long)(minutes % 60));
+    } else {
+        snprintf(out, size, "%c%luh", sign, (unsigned long)(minutes / 60));
+    }
+}
+
 /*
  * Heating modules: 7D, link, FF 00 where others have the battery, then blocks of type,
  * length and data.  All have a clock (0D) and main values (0E), whose length tells valves
@@ -208,6 +256,7 @@ static bool decode_heating(const uint8_t* b, NetatmoReading* out) {
     if(battery_mv) out->fields |= NetatmoFieldBattery;
     out->battery_mv = battery_mv;
     out->valve = valve;
+    out->clock = netatmo_frame_clock(b, (size_t)len + 3);
     out->kind = kind;
     return true;
 }

@@ -126,6 +126,7 @@ typedef struct {
     uint32_t last_seen; /* any frame */
     uint32_t last_long; /* frame long enough for a full reading */
     uint32_t last_reading; /* full reading; short status frames do not count */
+    int32_t clock_offset; /* heating module: seconds ahead of the Flipper, if data.clock is set */
     uint32_t last_co2;
     NetatmoCo2Sample co2_samples[CO2_SAMPLES];
     uint8_t co2_next; /* oldest sample */

@@ -307,6 +307,12 @@ bool apply_frame(App* app, const RxFrame* frame) {
     for(uint8_t i = 0; i < RSSI_FRAMES; ++i) {
         if(sensor->rssi_frames[i] > sensor->rssi) sensor->rssi = sensor->rssi_frames[i];
     }
+    if(in->clock) {
+        /* the Flipper's time when the frame came in */
+        const uint32_t delay = (furi_get_tick() - frame->tick) / 1000;
+        const uint32_t now = furi_hal_rtc_get_timestamp() - 946684800u - delay;
+        sensor->clock_offset = (int32_t)(in->clock - now);
+    }
     sensor->last_seen = furi_get_tick();
     if(in->raw[0] >= NETATMO_LEN_TEMP_HUM) sensor->last_long = sensor->last_seen;
     if(in->fields & NETATMO_FIELDS_READING) sensor->last_reading = sensor->last_seen;

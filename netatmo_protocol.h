@@ -99,6 +99,7 @@ typedef struct {
     uint16_t battery_mv;
     uint8_t firmware;
     NetatmoValve valve;
+    uint32_t clock; /* of a heating module, see netatmo_frame_clock(); 0 = none */
     int8_t link_db; /* probably the base's signal as heard by the module */
 
     NetatmoLink links[NETATMO_LINKS_MAX];
@@ -108,6 +109,12 @@ typedef struct {
     uint8_t raw[NETATMO_FRAME_MAX]; /* LEN, payload, CRC */
     uint8_t raw_size;
 } NetatmoReading;
+
+/* Local time in the frame of a heating module, in seconds since 2000-01-01, 0 if there is none.
+ * Local, as the Flipper does not know its time zone.  Does not check the CRC. */
+uint32_t netatmo_frame_clock(const uint8_t* frame, size_t size);
+/* How far a clock is ahead, such as "+3s", "-12m" or "+1h" */
+void netatmo_offset_format(int32_t seconds, char* out, size_t size);
 
 /*
  * CO2 calibration of one indoor module.  The modules send the raw signal of

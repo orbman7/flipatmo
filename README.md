@@ -81,6 +81,11 @@ Netatmo app. In the list, a valve shows the temperature of its room and the targ
 `20.5C >21.0`, and a base station of a heating system the number of its modules, such as `9
 heating`.
 
+Valves and thermostats also send their clock. The detail page and the history report show its
+**offset**: how far it is ahead (`+3s`) or behind (`-9s`) of the Flipper's clock, to about a second.
+If all of them have the same large offset, the Flipper's clock is probably wrong; `+1h` or `-1h` hints
+at a wrong time zone or summer time.
+
 ### Locate module
 
 The bar shows how strong the signal of each device is at the Flipper: the longer, the closer it
