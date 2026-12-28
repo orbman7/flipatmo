@@ -306,10 +306,16 @@ static void draw_report_summary(Canvas* canvas, const NetatmoReportModule* modul
     canvas_draw_str(canvas, 2, 63, line);
 }
 
-static void draw_report_share(Canvas* canvas, uint8_t y, const char* title, NetatmoShare share) {
+static void draw_report_share(
+    Canvas* canvas,
+    uint8_t y,
+    bool to_base,
+    const char* title,
+    NetatmoShare share) {
     char line[40];
     canvas_set_font(canvas, FontSecondary);
-    canvas_draw_str(canvas, 2, y, title);
+    draw_direction(canvas, 2, y, to_base);
+    canvas_draw_str(canvas, 10, y, title);
     if(!share.total) {
         canvas_draw_str(canvas, 2, y + 11, "not known");
         return;
@@ -332,11 +338,12 @@ static void draw_report_share(Canvas* canvas, uint8_t y, const char* title, Neta
 /* How often a module and its base did not hear each other; for a base with all modules */
 static void draw_report_link(Canvas* canvas, const NetatmoReportModule* module) {
     const bool base = module->kind == NetatmoKindBase;
-    draw_report_share(canvas, 24, "Missed by the base (M>B)", module->to_base);
+    draw_report_share(canvas, 24, true, "Missed by the base", module->to_base);
     draw_report_share(
         canvas,
         50,
-        base ? "Missed by its modules (B>M)" : "Missed by the module (B>M)",
+        false,
+        base ? "Missed by its modules" : "Missed by the module",
         module->to_module);
 }
 

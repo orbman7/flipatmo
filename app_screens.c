@@ -232,6 +232,13 @@ static void draw_link(Canvas* canvas, uint8_t x, uint8_t y, uint8_t level) {
     }
 }
 
+/* Seen from a module: down is what it receives from its base, up what it sends to it. */
+void draw_direction(Canvas* canvas, uint8_t x, uint8_t text_y, bool to_base) {
+    static const uint8_t down[] = {0x04, 0x04, 0x04, 0x04, 0x1f, 0x0e, 0x04};
+    static const uint8_t up[] = {0x04, 0x0e, 0x1f, 0x04, 0x04, 0x04, 0x04};
+    canvas_draw_xbm(canvas, x, text_y - 7, 5, 7, to_base ? up : down);
+}
+
 static void draw_module_state(Canvas* canvas, const Sensor* sensor, uint8_t text_y) {
     const NetatmoReading* data = &sensor->data;
     if((data->fields & NetatmoFieldBattery) && netatmo_battery_percent_known(data)) {
@@ -245,11 +252,12 @@ static void draw_module_state(Canvas* canvas, const Sensor* sensor, uint8_t text
     bool to_module = module_missed_polls(sensor);
     bool to_base = missed_percent(sensor);
     if(to_module || to_base) {
-        canvas_draw_xbm(canvas, 79, text_y - 7, 7, 7, warning_sign);
-        draw_tiny(canvas, 88, text_y - 1, !to_base ? "B>M" : to_module ? "B<>M" : "M>B");
+        canvas_draw_xbm(canvas, 67, text_y - 7, 7, 7, warning_sign);
+        if(to_module) draw_direction(canvas, 76, text_y, false);
+        if(to_base) draw_direction(canvas, 83, text_y, true);
     }
     if(data->fields & NetatmoFieldLink) {
-        draw_link(canvas, 66, text_y - 7, netatmo_link_level(data->link_db));
+        draw_link(canvas, 92, text_y - 7, netatmo_link_level(data->link_db));
     }
 }
 
@@ -723,9 +731,9 @@ static void draw_link_db(Canvas* canvas, uint8_t y, int8_t link_db) {
     char text[12] = "none";
     bool heard = link_db > NETATMO_NO_SIGNAL;
     if(heard) snprintf(text, sizeof(text), "%d", link_db);
-    draw_tiny(canvas, 2, y - 1, "B>M");
-    canvas_draw_str(canvas, 15, y, text);
-    if(heard) draw_tiny(canvas, 16 + strlen(text) * 6, y - 1, "dB");
+    draw_direction(canvas, 2, y, false);
+    canvas_draw_str(canvas, 10, y, text);
+    if(heard) draw_tiny(canvas, 11 + strlen(text) * 6, y - 1, "dB");
 }
 
 /* Like the top line of a phone: how well module and base hear each other, and the battery */
@@ -734,14 +742,14 @@ static void draw_status(Canvas* canvas, const Sensor* sensor) {
     char text[12];
     if(data->fields & NetatmoFieldLink) draw_link_db(canvas, 23, data->link_db);
     if(data->kind != NetatmoKindBase) { /* module to base: the share of answers it heard */
-        draw_tiny(canvas, 50, 22, "M>B");
+        draw_direction(canvas, 50, 23, true);
         if(base_hears_known(sensor)) {
             snprintf(text, sizeof(text), "%u", 100 - missed_percent(sensor));
-            canvas_draw_xbm(canvas, 63 + strlen(text) * 6, 18, 3, 5, small_percent);
+            canvas_draw_xbm(canvas, 58 + strlen(text) * 6, 18, 3, 5, small_percent);
         } else {
             snprintf(text, sizeof(text), "--");
         }
-        canvas_draw_str(canvas, 63, 23, text);
+        canvas_draw_str(canvas, 58, 23, text);
     }
     if(data->fields & NetatmoFieldBattery) {
         bool known = netatmo_battery_percent_known(data);
@@ -841,7 +849,7 @@ void draw_detail(Canvas* canvas, void* context) {
         break;
     case NetatmoKindBase:
         /* Its modules, and how many of their answers it heard */
-        canvas_draw_str(canvas, 2, 22, "Base hears (M>B):");
+        canvas_draw_str(canvas, 2, 22, "Base hears:");
         for(uint8_t i = 0; i < data->link_count; ++i) {
             const uint8_t value = data->links[i].value;
             const bool wide = data->link_count <= 7;

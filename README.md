@@ -51,12 +51,11 @@ Signs in the list:
 
 Module and base each report how well they hear the other one, always labelled with the direction of the signal:
 
-- `B>M`, base to module: how well the **module hears the base**, in dB, or `none`.
-- `M>B`, module to base: how many of the last answers of the module the **base heard**, in %. It is known after ten
+- **Down arrow**, base to module: how well the **module hears the base**, in dB, or `none`.
+- **Up arrow**, module to base: how many of the last answers of the module the **base heard**, in %. It is known after ten
   polls of the base, about a minute.
-- `B<>M`: problems in both directions.
 
-The detail page of a base shows `M>B` for each module (`yes` or `no` for the last poll if the Flipper does not
+The detail page of a base shows the second value for each module (`yes` or `no` for the last poll if the Flipper does not
 receive the module), and the time between two polls. With more than 7 modules, `!` marks those with missed answers.
 
 The detail page of a module shows both directions at the top, and the battery: 4.2 V is 0%, 6.0 V is 100%, and half of that for the outdoor module, which has two cells instead of
@@ -150,7 +149,7 @@ row, and is a multiple if the base is only heard now and then. The detail page o
 report show it as well.
 
 After that come the counts since the last row, in both [directions](#usage), such as
-`M>B 02:12 of 94 B>M 02:3/80 03:0/85`: the base did not hear module 02 in 12 of 94 polls, and module 02 had not heard
+`M>B 02:12 of 94 B>M 02:3/80 03:0/85` (`M>B` is module to base, `B>M` base to module): the base did not hear module 02 in 12 of 94 polls, and module 02 had not heard
 the base in 3 of 80 frames received from it (v1.3 only had `missed 02:12 of 94`). If a module missed a poll, an extra
 row is saved, with the same limits as for poll data below. `value 03:B0` is a value of unknown meaning that the base
 sent for module 03.
@@ -178,7 +177,7 @@ graph is the target, and a low graph below shows how far the valve is open.
 The **history report** (in Config) covers the last 366 days. It starts with an overview: the time span and the
 number of modules and blocked devices. Down goes to the modules, Right/Left to the pages of a module: its
 first and last record and strongest signal, each kind of value with the times of the
-highest and lowest one, the share of answers that the base (`M>B`) and the module (`B>M`) missed, and the CO2
+highest and lowest one, the share of answers that the base and the module missed, and the CO2
 calibration. For a base, the share is that of all its modules. It needs rows of the base, so not *Hide bases*.
 
 ### CO2 calibration

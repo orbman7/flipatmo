@@ -3,7 +3,7 @@ Unreleased:
 - Experimental: the target temperature of thermostats is shown and saved, with trends and a page in the history report. Thermostats also get a row in the CSV file at least every 5 minutes.
 - With the US setting, the app listens at exactly 916.0 MHz with the best bit rate. It was 40 kHz higher before.
 - The European frequency is shown as 869.0 MHz instead of 868.9. The app still listens at 868.99 MHz.
-- *Module status* and the detail pages say which direction of the link has a problem: `B>M`, the module does not hear its base, or `M>B`, the base does not hear the module. The page of a base shows the share of answers heard from each module instead of `AA` and `88`.
+- *Module status* and the detail pages say which direction of the link has a problem: an arrow down if the module does not hear its base, an arrow up if the base does not hear the module. In *Module status* the radio icon is now next to the battery. The page of a base shows the share of answers heard from each module instead of `AA` and `88`.
 - The history report has a page with the share of missed answers in both directions, for each module and in total for each base. The rows of base stations have the counts for it, `M>B` and `B>M`, so it only covers recordings from this version on.
 - *Locate module*: the bar is empty once a device was not heard for 30 seconds, instead of keeping its last signal.
 - The protocol document has new findings about heating systems. The number that a base sends to all its valves is not the real outdoor temperature.
