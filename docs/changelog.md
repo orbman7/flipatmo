@@ -1,7 +1,7 @@
 Unreleased:
 
 - The list keeps each base together with its modules, in the order of its polls. The station heard first is on top, and stations not heard for 30 seconds move to the end.
-- In the list, an envelope shows for 3 seconds that a long frame has arrived, and the small circle for the others stays for 2 seconds.
+- In the list, an envelope shows for 3 seconds that a long frame has arrived, and a heartbeat line shows for 2 seconds after any other.
 - New layout of the detail page: link and battery at the top, larger values, and the share of answers that the base missed. *Module status* marks such modules with a warning sign.
 - The rows of base stations show how often the base did not hear a module, such as `missed 02:12 of 94`.
 - Polls of heating bases with more than 6 modules, or with data for the modules, are recognised instead of being saved as unknown. The data goes to the CSV file when it changes, less often after the first five changes.

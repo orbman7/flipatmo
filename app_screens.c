@@ -157,7 +157,8 @@ static void draw_inverse(Canvas* canvas, uint8_t x, uint8_t y, const char* text,
 
 /* XBM: one byte per row, leftmost pixel in the lowest bit */
 static const uint8_t envelope[] = {0x7F, 0x63, 0x55, 0x49, 0x41, 0x7F}; /* 7x6 */
-static const uint8_t tiny_circle[] = {0x02, 0x05, 0x02}; /* 3x3 */
+static const uint8_t heartbeat[] = {0x04, 0x04, 0x4B, 0x28, 0x10}; /* 7x5 */
+static const uint8_t heartbeat_peak[] = {0x02, 0x02, 0x05}; /* 3x3 */
 /* 6 x 6: the value is old */
 static const uint8_t small_clock[] = {0x1e, 0x25, 0x25, 0x2d, 0x21, 0x1e};
 /* 7x7: the base missed answers */
@@ -313,16 +314,20 @@ static void draw_sensor_row(
     }
     if(reading_mode == ListReadingModule) draw_module_state(canvas, sensor, text_y);
 
-    /* Just received: an envelope after a long frame, a tiny circle after any
+    /* Just received: an envelope after a long frame, a heartbeat after any
      * other, right after the ID and centred on the text height.  Next to a wind
-     * value of 11 characters, such as "100km/h NNE", only the circle fits. */
+     * value of 11 characters, such as "100km/h NNE", only a peak fits. */
     uint32_t now = furi_get_tick();
     bool heard_long = sensor->last_long && now - sensor->last_long < HEARD_LONG_MS;
     bool room = pad || percent;
     if(heard_long && room) {
         canvas_draw_xbm(canvas, 56, text_y - 7, 7, 6, envelope);
     } else if(heard_long || now - sensor->last_seen < HEARD_MS) {
-        canvas_draw_xbm(canvas, room ? 58 : 56, text_y - 5, 3, 3, tiny_circle);
+        if(room) {
+            canvas_draw_xbm(canvas, 56, text_y - 6, 7, 5, heartbeat);
+        } else {
+            canvas_draw_xbm(canvas, 56, text_y - 5, 3, 3, heartbeat_peak);
+        }
     }
 
     if(reading_mode == ListReadingSignal && !old) {
