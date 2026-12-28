@@ -13,6 +13,7 @@ Unreleased:
 - The screensaver of an indoor or outdoor module has a larger temperature on the left, with the humidity and the CO2 level at the right. A weather symbol marks an outdoor module.
 - Trends of a base station: the share of missed answers of each of its modules, and for a heating base the average demand for heat of its valves.
 - Data in the polls of a heating base is saved again after 5 minutes if it is still sent unchanged.
+- The screensaver of a heating base shows the average demand for heat of its valves.
 - Screensavers mark averages of more than one value with the symbol ø.
 
 v1.3:

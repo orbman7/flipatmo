@@ -115,6 +115,8 @@ typedef struct {
     float outdoor_c;
     float indoor_c;
     uint16_t co2_ppm; /* of the calibrated modules, 0 = none */
+    uint8_t valves;
+    uint8_t demand; /* of the valves for heat, % */
 } Averages;
 
 /* Whole tenths, so that it is never printed as "-0.0" */
@@ -131,6 +133,8 @@ static Averages averages(const App* app, const NetatmoReading* base) {
     uint8_t outdoor = 0;
     uint8_t indoor = 0;
     uint8_t levels = 0;
+    uint16_t demand = 0;
+    uint8_t valves = 0;
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
         const Sensor* sensor = &app->sensors[i];
         const NetatmoReading* data = &sensor->data;
@@ -141,6 +145,10 @@ static Averages averages(const App* app, const NetatmoReading* base) {
             levels++;
         }
         if(!(data->fields & NetatmoFieldTemp) || !is_recent(sensor->last_reading)) continue;
+        if(data->kind == NetatmoKindValve) {
+            demand += data->valve.demand;
+            valves++;
+        }
         int32_t tenths = (int32_t)(data->temp_c * 10 + (data->temp_c < 0 ? -0.5f : 0.5f));
         if(data->kind == NetatmoKindOutdoor) {
             outdoor_tenths += tenths;
@@ -158,6 +166,8 @@ static Averages averages(const App* app, const NetatmoReading* base) {
         .outdoor_c = average_temp(outdoor_tenths, outdoor),
         .indoor_c = average_temp(indoor_tenths, indoor),
         .co2_ppm = levels ? (ppm + levels / 2) / levels : 0,
+        .valves = valves,
+        .demand = valves ? (demand + valves / 2) / valves : 0,
     };
 }
 
@@ -504,6 +514,34 @@ static void draw_base_modules(Canvas* canvas, const App* app, const NetatmoReadi
 static const uint8_t house[] = {0x10, 0x00, 0x28, 0x00, 0x44, 0x00, 0x82, 0x00, 0x01, 0x01,
                                 0x82, 0x00, 0x82, 0x00, 0x82, 0x00, 0x82, 0x00, 0xfe, 0x00};
 
+/* 11x14, for the demand for heat */
+static const uint8_t flame[] = {0x10, 0x00, 0x30, 0x00, 0x70, 0x00, 0x78, 0x00, 0x7c, 0x01,
+                                0x7e, 0x03, 0xfe, 0x03, 0xff, 0x07, 0xdf, 0x07, 0x8f, 0x07,
+                                0x07, 0x07, 0x07, 0x07, 0x8e, 0x03, 0xf8, 0x00};
+
+/* A heating system: the average of its rooms, and below it the demand of its valves */
+static void draw_heating(
+    Canvas* canvas,
+    const Averages* values,
+    const ModuleTypes* types,
+    bool fahrenheit) {
+    if(!values->valves) {
+        draw_temp(canvas, 80, &values->indoor_c, values->indoor, fahrenheit, &rooms_digits);
+        draw_types(canvas, types, 82, 24, 11);
+        return;
+    }
+    draw_temp(canvas, 80, &values->indoor_c, values->indoor, fahrenheit, &upper_digits);
+    draw_types(canvas, types, 82, 8, 9);
+    char text[8];
+    snprintf(text, sizeof(text), "%u", values->demand);
+    const uint8_t width = text_width(text, &lower_digits) + 5;
+    uint8_t x = (128 - 15 - width) / 2;
+    canvas_draw_xbm(canvas, x, 46, 11, 14, flame);
+    x = draw_number(canvas, x + 15, width, 5, text, lower_digits);
+    draw_tiny(canvas, x, 49, AlignLeft, "%");
+    if(values->valves > 1) canvas_draw_xbm(canvas, x, 58, 5, 5, small_average);
+}
+
 /* Average outdoor temperature beside the list of modules, and below them the averages of the
  * indoor ones.  Without any value only the modules. */
 static void draw_base_values(Canvas* canvas, const App* app, const NetatmoReading* base) {
@@ -514,9 +552,7 @@ static void draw_base_values(Canvas* canvas, const App* app, const NetatmoReadin
     }
     const ModuleTypes types = linked_types(app, base);
     if(types.valve && !types.outdoor) {
-        /* A heating system: the average of its rooms */
-        draw_temp(canvas, 80, &values.indoor_c, values.indoor, app->fahrenheit, &rooms_digits);
-        draw_types(canvas, &types, 82, 24, 11);
+        draw_heating(canvas, &values, &types, app->fahrenheit);
         return;
     }
     const float* outdoor = values.outdoor ? &values.outdoor_c : NULL;

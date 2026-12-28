@@ -128,7 +128,7 @@ signal at the Flipper in the last minute.
   module. For a base station, the
   number and types of its modules, the average outdoor temperature, and below them the average
   temperature and CO2 level (calibrated modules only) of the indoor modules. For a heating base, the average of its
-  rooms, and for a valve the temperature of the room and the target. Rain is not
+  rooms and the average demand for heat of its valves (flame), and for a valve the temperature of the room and the target. Rain is not
   shown, as its format is unknown. Modules of other stations do not count here.
   The screensaver does not start while two devices are about equally near.
 - **Module status**: battery of the nearest module and its link to the base station, with the
