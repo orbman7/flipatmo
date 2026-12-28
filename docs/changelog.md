@@ -1,3 +1,7 @@
+Unreleased:
+
+- The detail page shows the voltage of the battery as well, and the number of frames at the bottom right.
+
 v1.2.2:
 
 - A rare frame of the indoor modules is now read as temperature and humidity instead of being saved as unknown. Its extra block, of unknown meaning, goes to the `raw` column of the CSV file.

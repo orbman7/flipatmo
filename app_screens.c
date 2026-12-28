@@ -694,12 +694,17 @@ void draw_detail(Canvas* canvas, void* context) {
         snprintf(line, sizeof(line), "%u%%", netatmo_battery_percent(data));
         canvas_draw_str(canvas, 2, 42, line);
         draw_battery(canvas, 4 + strlen(line) * 6, 35, netatmo_battery_level(data));
+        snprintf(
+            line, sizeof(line), "%u.%02uV", data->battery_mv / 1000, data->battery_mv % 1000 / 10);
+        /* The wind rose needs the right side of the line, so the link moves left. */
+        bool wind = data->kind == NetatmoKindWind;
+        canvas_draw_str(canvas, wind ? 98 : 44, wind ? 52 : 42, line);
     }
     if(data->fields & NetatmoFieldLink) {
         bool raw = data->kind == NetatmoKindOther;
-        uint8_t x = raw ? 80 : 54;
         uint8_t y = raw ? 52 : 42;
         format_db(data->link_db, line, sizeof(line));
+        uint8_t x = data->kind == NetatmoKindWind ? 44 : 114 - strlen(line) * 6;
         canvas_draw_str(canvas, x, y, line);
         draw_link(canvas, x + strlen(line) * 6 + 2, y - 7, netatmo_link_level(data->link_db));
     }
@@ -712,18 +717,13 @@ void draw_detail(Canvas* canvas, void* context) {
         sensor.rssi);
     canvas_draw_str(canvas, 2, 52, line);
 
+    int length = snprintf(line, sizeof(line), "%04X", data->sync);
     if(data->fields & NetatmoFieldFirmware) {
-        snprintf(
-            line,
-            sizeof(line),
-            "%04X fw%u #%lu",
-            data->sync,
-            data->firmware,
-            (unsigned long)sensor.frames);
-    } else {
-        snprintf(line, sizeof(line), "%04X #%lu", data->sync, (unsigned long)sensor.frames);
+        snprintf(line + length, sizeof(line) - length, " fw%u", data->firmware);
     }
     canvas_draw_str(canvas, 2, 61, line);
+    snprintf(line, sizeof(line), "#%lu", (unsigned long)sensor.frames);
+    canvas_draw_str_aligned(canvas, 127, 61, AlignRight, AlignBottom, line);
 }
 
 bool main_input_callback(InputEvent* event, void* context) {

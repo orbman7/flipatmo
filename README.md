@@ -46,7 +46,7 @@ Signs in the list:
   full reading.
 - Battery and wireless symbol: battery level and how well the module probably
   hears its base station, as sent by the module. The detail page
-  shows the battery in percent: 4.2 V is 0%, 6.0 V is 100%, and half of that for the
+  shows the battery in percent and volts: 4.2 V is 0%, 6.0 V is 100%, and half of that for the
   outdoor module, which has two cells instead of four.
 
 Devices are grouped by station, and several stations can be in range. Devices not heard
