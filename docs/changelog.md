@@ -5,6 +5,7 @@ Unreleased:
 - The European frequency is shown as 869.0 MHz instead of 868.9. The app still listens at 868.99 MHz.
 - *Module status* and the detail pages say which direction of the link has a problem: an arrow down if the module does not hear its base, an arrow up if the base does not hear the module. In *Module status* the radio icon is now next to the battery. The page of a base shows the share of answers heard from each module instead of `AA` and `88`.
 - The history report has a page with the share of missed answers in both directions, for each module and in total for each base. The rows of base stations have the counts for it, `M>B` and `B>M`, so it only covers recordings from this version on.
+- The list shows the target of a valve in small digits after the temperature of the room.
 - *Locate module*: the bar is empty once a device was not heard for 30 seconds, instead of keeping its last signal.
 - The protocol document has new findings about heating systems: the opening that valves send, a command and the size limit of polls with data, and poll values that are probably the signal at the base in dB. The number that a base sends to all its valves is not the real outdoor temperature.
 

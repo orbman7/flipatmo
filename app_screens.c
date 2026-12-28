@@ -142,12 +142,8 @@ static void
                 (double)data->wind_kmh,
                 wind_dir_cardinal(data->wind_dir_deg));
         } else if(data->kind == NetatmoKindValve) {
-            /* room > target */
-            char room[10], target[10];
-            format_temp(data, fahrenheit, room, sizeof(room));
-            room[strlen(room) - 1] = '\0';
-            format_tenths(data->valve.target, fahrenheit, target, sizeof(target));
-            snprintf(out, size, "%s>%s%c", room, target, fahrenheit ? 'F' : 'C');
+            format_temp(
+                data, fahrenheit, out, size); /* the target is added in draw_sensor_row() */
         } else if(data->kind == NetatmoKindThermostat) {
             char target[10];
             format_tenths(data->valve.target, fahrenheit, target, sizeof(target));
@@ -329,6 +325,13 @@ static void draw_sensor_row(
     if(reading_mode == ListReadingSignal) value_x -= 2; /* room for the arrow */
     uint8_t clock_gap = old && pad ? 1 : 0;
     value_x -= clock_gap;
+    if(reading_mode == ListReadingValue && sensor->data.kind == NetatmoKindValve) {
+        /* The room in the column of the other temperatures, then the target in small digits */
+        char target[12] = ">";
+        format_tenths(sensor->data.valve.target, fahrenheit, target + 1, sizeof(target) - 1);
+        value_x = 101 - strlen(value) * 6 - clock_gap;
+        draw_tiny(canvas, 103 - clock_gap, text_y - 1, target);
+    }
     size_t length = strlen(value);
     bool percent = length && value[length - 1] == '%';
     if(percent) {

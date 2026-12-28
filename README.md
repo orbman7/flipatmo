@@ -71,7 +71,7 @@ Experimental: the format was worked out from frames of unknown systems nearby, a
 with the Netatmo app. A base shows as `9 heating` in the list once a valve or thermostat, data in a poll, or the
 time between its polls (10.76 s instead of 6.41 s) gives it away.
 
-A valve shows the temperature of its room and the target, such as `20.5>21.0C`. Its detail page adds the demand
+A valve shows the temperature of its room and the target, such as `20.5C >21.0`. Its detail page adds the demand
 for heat, the temperature at the valve, and how far it is open. The battery has no percentage, as it is not known
 when it is empty. The temperature of the room counts as an indoor one in the averages of the screensaver.
 
