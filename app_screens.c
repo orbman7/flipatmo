@@ -213,14 +213,15 @@ static void draw_link(Canvas* canvas, uint8_t x, uint8_t y, uint8_t level) {
     }
 }
 
+/* In the same order as on the detail page: link, warning, battery */
 static void draw_module_state(Canvas* canvas, const Sensor* sensor, uint8_t text_y) {
     const NetatmoReading* data = &sensor->data;
     if(data->fields & NetatmoFieldBattery) {
-        draw_battery(canvas, 84, text_y - 7, netatmo_battery_level(data));
+        draw_battery(canvas, 106, text_y - 7, netatmo_battery_level(data));
     }
-    if(missed_percent(sensor)) canvas_draw_xbm(canvas, 100, text_y - 7, 7, 7, warning_sign);
+    if(missed_percent(sensor)) canvas_draw_xbm(canvas, 97, text_y - 7, 7, 7, warning_sign);
     if(data->fields & NetatmoFieldLink) {
-        draw_link(canvas, 109, text_y - 7, netatmo_link_level(data->link_db));
+        draw_link(canvas, 84, text_y - 7, netatmo_link_level(data->link_db));
     }
 }
 
