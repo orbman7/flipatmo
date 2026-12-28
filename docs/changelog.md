@@ -9,6 +9,9 @@ Unreleased:
 - The list shows the target of a valve in small digits after the temperature of the room.
 - *Locate module*: the bar is empty once a device was not heard for 30 seconds, instead of keeping its last signal.
 - The protocol document has new findings about heating systems: the opening that valves send, a command and the size limit of polls with data, and poll values that are probably the signal at the base in dB. The number that a base sends to all its valves is not the real outdoor temperature.
+- The screensaver of *Module status* shows the name of the device, the battery in percent, and how much module and base hear of each other. For a base station it shows the lowest of these values among its modules.
+- The screensaver of an indoor or outdoor module has a larger temperature on the left, with the humidity and the CO2 level at the right. A weather symbol marks an outdoor module.
+- Screensavers mark averages of more than one value with the symbol ø.
 
 v1.3:
 

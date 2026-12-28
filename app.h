@@ -418,6 +418,7 @@ App* app_from_model(void* context);
 void draw_options(Canvas* canvas, const char* const* options, uint8_t count, uint8_t selected);
 void refresh_view(View* view);
 void draw_fitted(Canvas* canvas, uint8_t x, uint8_t y, uint8_t width, const char* text);
+void draw_battery(Canvas* canvas, uint8_t x, uint8_t y, uint8_t level);
 void draw_direction(Canvas* canvas, uint8_t x, uint8_t text_y, bool to_base);
 void draw_main(Canvas* canvas, void* context);
 /* Tom Thumb 4x6 for compact labels */

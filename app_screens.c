@@ -201,7 +201,7 @@ static const uint8_t dish[] = {
 static const uint8_t small_percent[] = {0x05, 0x04, 0x02, 0x01, 0x05}; /* 3x5 */
 
 /* 14x7: an outline with up to four bars */
-static void draw_battery(Canvas* canvas, uint8_t x, uint8_t y, uint8_t level) {
+void draw_battery(Canvas* canvas, uint8_t x, uint8_t y, uint8_t level) {
     canvas_draw_frame(canvas, x, y, 13, 7);
     canvas_draw_line(canvas, x + 13, y + 2, x + 13, y + 4);
     for(uint8_t i = 0; i < level; ++i) {

@@ -124,15 +124,19 @@ signal at the Flipper in the last minute.
   the indoor modules.
 - **CO2 overview**: the highest CO2 level of all calibrated modules, above 800 ppm with the
   name or ID of the module.
-- **Locate module**: all values of the nearest module. For a base station, the
+- **Locate module**: all values of the nearest module. A cloud with the sun marks an outdoor
+  module. For a base station, the
   number and types of its modules, the average outdoor temperature, and below them the average
   temperature and CO2 level (calibrated modules only) of the indoor modules. For a heating base, the average of its
   rooms, and for a valve the temperature of the room and the target. Rain is not
   shown, as its format is unknown. Modules of other stations do not count here.
   The screensaver does not start while two devices are about equally near.
-- **Module status**: battery of the nearest module and its link to the base station. For a
-  base station, a plug and the number of its modules.
+- **Module status**: battery of the nearest module and its link to the base station, with the
+  share of polls it heard (arrow down) and of its answers that the base heard (arrow up). For a
+  base station, a plug, the number of its modules, and the lowest battery and shares among them.
 - **Details**: as for *Locate module*, but always for the device of the detail page.
+
+The symbol ø marks an average of more than one value.
 
 A CO2 level from *CO2 alert ppm* on is shown white on black, on the other screens every few
 seconds in turn with their values.

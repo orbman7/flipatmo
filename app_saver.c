@@ -109,8 +109,9 @@ static ModuleTypes linked_types(const App* app, const NetatmoReading* base) {
 
 /* Averages of the recent values */
 typedef struct {
-    bool outdoor;
-    bool indoor;
+    uint8_t outdoor; /* number of values, 0 = none */
+    uint8_t indoor;
+    uint8_t levels;
     float outdoor_c;
     float indoor_c;
     uint16_t co2_ppm; /* of the calibrated modules, 0 = none */
@@ -151,12 +152,49 @@ static Averages averages(const App* app, const NetatmoReading* base) {
         }
     }
     return (Averages){
-        .outdoor = outdoor > 0,
-        .indoor = indoor > 0,
+        .outdoor = outdoor,
+        .indoor = indoor,
+        .levels = levels,
         .outdoor_c = average_temp(outdoor_tenths, outdoor),
         .indoor_c = average_temp(indoor_tenths, indoor),
         .co2_ppm = levels ? (ppm + levels / 2) / levels : 0,
     };
+}
+
+/* Shares in percent, NOT_KNOWN if there is nothing recent */
+#define NOT_KNOWN 255
+typedef struct {
+    uint8_t battery;
+    uint8_t to_module; /* polls of the base that the module heard */
+    uint8_t to_base; /* answers of the module that the base heard */
+} Status;
+
+static Status module_status(const Sensor* sensor) {
+    const NetatmoReading* data = &sensor->data;
+    Status status = {NOT_KNOWN, NOT_KNOWN, NOT_KNOWN};
+    if((data->fields & NetatmoFieldBattery) && is_recent(sensor->last_reading) &&
+       netatmo_battery_percent_known(data)) {
+        status.battery = netatmo_battery_percent(data);
+    }
+    if(is_recent(sensor->last_seen) && sensor->polls.polls >= NETATMO_ANSWERS_MIN) {
+        status.to_module = 100 - netatmo_missed_percent(&sensor->polls);
+    }
+    if(base_hears_known(sensor)) status.to_base = 100 - missed_percent(sensor);
+    return status;
+}
+
+/* The lowest value of each kind among the modules of a base station.  The caller holds the
+ * mutex. */
+static Status lowest_status(const App* app, const NetatmoReading* base) {
+    Status lowest = {NOT_KNOWN, NOT_KNOWN, NOT_KNOWN};
+    for(uint8_t i = 0; i < app->sensor_count; ++i) {
+        if(!belongs_to(base, &app->sensors[i].data)) continue;
+        const Status status = module_status(&app->sensors[i]);
+        lowest.battery = MIN(lowest.battery, status.battery);
+        lowest.to_module = MIN(lowest.to_module, status.to_module);
+        lowest.to_base = MIN(lowest.to_base, status.to_base);
+    }
+    return lowest;
 }
 
 /* --- Large digits ------------------------------------------------------- */
@@ -174,11 +212,18 @@ static const Digits full_digits = {.top = 7, .height = 50, .width = 25, .line = 
 static const Digits named_digits = {.top = 15, .height = 48, .width = 25, .line = 7, .gap = 4};
 static const Digits large_digits = {.top = 2, .height = 42, .width = 21, .line = 6, .gap = 4};
 static const Digits count_digits = {.top = 7, .height = 29, .width = 15, .line = 5, .gap = 4};
+/* Beside the plug of a base station */
+static const Digits modules_digits = {.top = 16, .height = 34, .width = 17, .line = 5, .gap = 4};
 /* Beside the types of the modules */
 static const Digits rooms_digits = {.top = 11, .height = 42, .width = 18, .line = 6, .gap = 4};
+/* In the corners at the right: humidity and CO2 */
+static const Digits corner_digits = {.top = 0, .height = 21, .width = 12, .line = 4, .gap = 3};
+static const Digits co2_digits = {.top = 37, .height = 18, .width = 10, .line = 3, .gap = 3};
 /* Two rows */
 static const Digits upper_digits = {.top = 0, .height = 35, .width = 18, .line = 5, .gap = 4};
 static const Digits lower_digits = {.top = 42, .height = 21, .width = 12, .line = 4, .gap = 3};
+/* Between a name and a line of small details */
+static const Digits status_digits = {.top = 35, .height = 18, .width = 11, .line = 3, .gap = 3};
 /* Beside those, for a less important number */
 static const Digits small_digits = {.top = 46, .height = 17, .width = 10, .line = 3, .gap = 3};
 
@@ -261,11 +306,16 @@ static void format_temp(char* out, size_t size, float celsius, bool fahrenheit) 
     snprintf(out, size, "%.1f", (double)temp);
 }
 
-/* NULL = not known */
+/* Symbol for an average, a circle with a stroke: 7x7 and 5x5.  Not for a single value. */
+static const uint8_t average_symbol[] = {0x40, 0x3c, 0x32, 0x2a, 0x26, 0x1e, 0x01};
+static const uint8_t small_average[] = {0x1e, 0x19, 0x15, 0x13, 0x0f};
+
+/* NULL = not known; count = number of values in it */
 static void draw_temp(
     Canvas* canvas,
     uint8_t space,
     const float* celsius,
+    uint8_t count,
     bool fahrenheit,
     const Digits* digits) {
     char text[12] = "--";
@@ -274,6 +324,9 @@ static void draw_temp(
     canvas_draw_circle(canvas, x + 2, digits->top + 2, 2);
     canvas_set_font(canvas, FontPrimary);
     canvas_draw_str(canvas, x, digits->top + 17, fahrenheit ? "F" : "C");
+    if(count > 1) {
+        canvas_draw_xbm(canvas, x, digits->top + digits->height - 7, 7, 7, average_symbol);
+    }
 }
 
 /* White on black for a high level */
@@ -300,14 +353,15 @@ static void draw_co2(Canvas* canvas, const App* app, const Sensor* sensor) {
 /* 7x9 water drop for the humidity; XBM: the leftmost pixel is in the lowest bit */
 const uint8_t water_drop[] = {0x08, 0x08, 0x1c, 0x1c, 0x3e, 0x7f, 0x7d, 0x3a, 0x1c};
 
-static void draw_humidity(Canvas* canvas, uint8_t x, uint8_t space, uint8_t percent) {
+/* Top right corner, from x on */
+static void draw_humidity(Canvas* canvas, uint8_t x, uint8_t percent) {
     char text[8];
     snprintf(text, sizeof(text), "%u", percent);
-    uint8_t width = text_width(text, &lower_digits) + 5;
-    x += (space - 10 - width) / 2;
-    canvas_draw_xbm(canvas, x, 48, 7, 9, water_drop);
-    x = draw_number(canvas, x + 10, width, 5, text, lower_digits);
-    draw_tiny(canvas, x, 63, AlignLeft, "%");
+    uint8_t width = MIN(text_width(text, &corner_digits) + 4, 128 - x - 9);
+    x = 128 - width;
+    canvas_draw_xbm(canvas, x - 9, 6, 7, 9, water_drop);
+    x = draw_number(canvas, x, width, 4, text, corner_digits);
+    draw_tiny(canvas, x, 21, AlignLeft, "%");
 }
 
 /* 0 = not known */
@@ -320,21 +374,48 @@ static void
     draw_tiny(canvas, x, 63, AlignLeft, "ppm");
 }
 
-/* Temperature, and below it humidity and CO2 */
-static void draw_climate(Canvas* canvas, const Sensor* sensor, bool fahrenheit) {
-    draw_temp(canvas, 128, &sensor->data.temp_c, fahrenheit, &upper_digits);
-    if(sensor->data.kind != NetatmoKindIndoor) {
-        draw_humidity(canvas, 0, 128, sensor->data.humidity);
-        return;
+/* Sun behind a cloud, 31 x 25: an outdoor module */
+static void draw_weather(Canvas* canvas, uint8_t x, uint8_t y) {
+    const uint8_t sun_x = x + 21;
+    const uint8_t sun_y = y + 9;
+    canvas_draw_disc(canvas, sun_x, sun_y, 5);
+    canvas_draw_line(canvas, sun_x, y, sun_x, y + 1);
+    canvas_draw_line(canvas, sun_x + 8, sun_y, sun_x + 9, sun_y);
+    canvas_draw_line(canvas, sun_x + 6, sun_y - 6, sun_x + 7, sun_y - 7);
+    canvas_draw_line(canvas, sun_x - 6, sun_y - 6, sun_x - 7, sun_y - 7);
+    canvas_draw_line(canvas, sun_x + 6, sun_y + 6, sun_x + 7, sun_y + 7);
+    /* The cloud: first its outline together with a gap to the sun, then its inside */
+    for(uint8_t edge = 0; edge < 3; ++edge) {
+        canvas_set_color(canvas, edge == 1 ? ColorBlack : ColorWhite);
+        canvas_draw_disc(canvas, x + 6, y + 18, 7 - edge);
+        canvas_draw_disc(canvas, x + 13, y + 14, 8 - edge);
+        canvas_draw_disc(canvas, x + 20, y + 19, 6 - edge);
+        canvas_draw_box(canvas, x + 6, y + 17 + edge, 15, 9 - 2 * edge);
     }
-    draw_humidity(canvas, 0, 53, sensor->data.humidity);
-    draw_small_co2(canvas, 55, 73, recent_co2(sensor), &lower_digits);
+    canvas_set_color(canvas, ColorBlack);
+}
+
+/* Large temperature, and at its right humidity and CO2.  Only indoor modules measure CO2;
+ * a symbol marks an outdoor one. */
+static void draw_climate(Canvas* canvas, const Sensor* sensor, bool fahrenheit) {
+    const uint8_t left = 82;
+    draw_temp(canvas, left, &sensor->data.temp_c, 1, fahrenheit, &rooms_digits);
+    if(sensor->data.fields & NetatmoFieldHumidity) {
+        draw_humidity(canvas, left, sensor->data.humidity);
+    }
+    if(sensor->data.kind == NetatmoKindOutdoor) draw_weather(canvas, 94, 38);
+    if(sensor->data.kind != NetatmoKindIndoor) return;
+    char text[8] = "--";
+    uint16_t ppm = recent_co2(sensor);
+    if(ppm) snprintf(text, sizeof(text), "%u", ppm);
+    draw_number(canvas, left, 128 + co2_digits.gap - left, 0, text, co2_digits);
+    draw_tiny(canvas, 106, 63, AlignCenter, "CO2 ppm");
 }
 
 /* Temperature of the room, and below it the target */
 static void draw_valve(Canvas* canvas, const NetatmoReading* data, bool fahrenheit) {
     char text[12];
-    draw_temp(canvas, 128, &data->temp_c, fahrenheit, &upper_digits);
+    draw_temp(canvas, 128, &data->temp_c, 1, fahrenheit, &upper_digits);
     format_temp(text, sizeof(text), data->valve.target * 0.1f, fahrenheit);
     draw_small(canvas, 6, 61, AlignLeft, "target");
     uint8_t x = draw_number(canvas, 38, 88, 5, text, lower_digits);
@@ -434,12 +515,12 @@ static void draw_base_values(Canvas* canvas, const App* app, const NetatmoReadin
     const ModuleTypes types = linked_types(app, base);
     if(types.valve && !types.outdoor) {
         /* A heating system: the average of its rooms */
-        draw_temp(canvas, 80, &values.indoor_c, app->fahrenheit, &rooms_digits);
+        draw_temp(canvas, 80, &values.indoor_c, values.indoor, app->fahrenheit, &rooms_digits);
         draw_types(canvas, &types, 82, 24, 11);
         return;
     }
     const float* outdoor = values.outdoor ? &values.outdoor_c : NULL;
-    draw_temp(canvas, 80, outdoor, app->fahrenheit, &upper_digits);
+    draw_temp(canvas, 80, outdoor, values.outdoor, app->fahrenheit, &upper_digits);
     draw_types(canvas, &types, 82, 8, 9);
     if(!values.indoor) return;
 
@@ -450,7 +531,11 @@ static void draw_base_values(Canvas* canvas, const App* app, const NetatmoReadin
         snprintf(text, sizeof(text), "%u", values.co2_ppm);
         uint8_t co2_width = text_width(text, &small_digits) + 12;
         space -= co2_width;
-        draw_small_co2(canvas, space, co2_width, values.co2_ppm, &small_digits);
+        if(values.levels > 1) {
+            space -= 7;
+            canvas_draw_xbm(canvas, space, 58, 5, 5, small_average);
+        }
+        draw_small_co2(canvas, 128 - co2_width, co2_width, values.co2_ppm, &small_digits);
         space -= 2;
     }
     format_temp(text, sizeof(text), values.indoor_c, app->fahrenheit);
@@ -460,6 +545,7 @@ static void draw_base_values(Canvas* canvas, const App* app, const NetatmoReadin
     canvas_draw_xbm(canvas, x, 53, 9, 10, house);
     x = draw_number(canvas, x + 11, width, 5, text, lower_digits);
     canvas_draw_circle(canvas, x + 1, lower_digits.top + 1, 1);
+    if(values.indoor > 1) canvas_draw_xbm(canvas, x, 58, 5, 5, small_average);
 }
 
 /* A mains plug, 30 x 44 */
@@ -472,47 +558,106 @@ static void draw_plug(Canvas* canvas, uint8_t x, uint8_t y) {
     canvas_draw_box(canvas, x + 13, y + 34, 4, 10);
 }
 
-static void draw_base_state(Canvas* canvas, const NetatmoReading* base) {
-    char text[8];
-    draw_plug(canvas, 16, 2);
-    snprintf(text, sizeof(text), "%u", base->link_count);
-    draw_number(canvas, 66, 62, 0, text, large_digits);
-    draw_small(canvas, 96, 57, AlignCenter, base->link_count == 1 ? "module" : "modules");
+/* Name or ID at the top */
+static void draw_name(Canvas* canvas, const App* app, uint32_t id) {
+    char text[NETATMO_NAME_SIZE];
+    format_device(app, id, text, sizeof(text));
+    draw_small(canvas, 64, 8, AlignCenter, text);
 }
 
-/* Battery with four bars, and the link to the base station with three */
-static void draw_module(Canvas* canvas, const NetatmoReading* data) {
+/* Plug, number of modules, and the lowest values among them */
+static void draw_base_state(Canvas* canvas, const App* app, const NetatmoReading* base) {
+    const Status lowest = lowest_status(app, base);
+    const uint8_t shares[] = {lowest.battery, lowest.to_module, lowest.to_base};
+    bool known = false;
+    for(uint8_t i = 0; i < COUNT_OF(shares); ++i)
+        known |= shares[i] != NOT_KNOWN;
+    char text[8];
+    draw_name(canvas, app, base->id);
+    const uint8_t left = known ? 2 : 20;
+    const uint8_t space = 48;
+    draw_plug(canvas, left, 16);
+    snprintf(text, sizeof(text), "%u", base->link_count);
+    draw_number(canvas, left + 33, space, 0, text, modules_digits);
+    draw_small(
+        canvas,
+        left + 33 + space / 2,
+        60,
+        AlignCenter,
+        base->link_count == 1 ? "module" : "modules");
+    if(!known) return;
+
+    draw_small(canvas, 107, 23, AlignCenter, "lowest");
+    uint8_t y = 36;
+    for(uint8_t i = 0; i < COUNT_OF(shares); ++i) {
+        if(shares[i] == NOT_KNOWN) continue;
+        if(i == 0) {
+            draw_battery(canvas, 87, y - 7, MIN(shares[i] / 20, NETATMO_BATTERY_FULL));
+        } else {
+            draw_direction(canvas, 92, y, i == 2);
+        }
+        snprintf(text, sizeof(text), "%u%%", shares[i]);
+        draw_small(canvas, 127, y, AlignRight, text);
+        y += 12;
+    }
+}
+
+/* Battery with four bars, and the link to the base station with three.  Below them the
+ * voltage, and how much module and base hear of each other. */
+static void draw_module(Canvas* canvas, const App* app, const Sensor* sensor) {
+    const NetatmoReading* data = &sensor->data;
+    const Status status = module_status(sensor);
+    const uint8_t unit_y = status_digits.top + status_digits.height;
+    char volts[12];
     char text[16];
+    draw_name(canvas, app, data->id);
+
     bool percent = netatmo_battery_percent_known(data);
     uint8_t level = percent ? netatmo_battery_level(data) : 0;
-    canvas_draw_rframe(canvas, 1, 2, 58, 31, 3);
-    canvas_draw_rframe(canvas, 2, 3, 56, 29, 2);
-    canvas_draw_box(canvas, 59, 11, 4, 13);
+    canvas_draw_rframe(canvas, 5, 11, 46, 21, 2);
+    canvas_draw_rframe(canvas, 6, 12, 44, 19, 1);
+    canvas_draw_box(canvas, 51, 17, 3, 9);
     for(uint8_t i = 0; i < level; ++i)
-        canvas_draw_box(canvas, 5 + i * 13, 6, 11, 23);
-    if(!percent) { /* only the voltage */
+        canvas_draw_box(canvas, 8 + i * 10, 14, 9, 15);
+    snprintf(
+        volts, sizeof(volts), "%u.%02u", data->battery_mv / 1000, data->battery_mv % 1000 / 10);
+    if(percent) {
+        snprintf(text, sizeof(text), "%u", netatmo_battery_percent(data));
+        uint8_t x = draw_number(canvas, 0, 60, 5, text, status_digits);
+        draw_tiny(canvas, x, unit_y, AlignLeft, "%");
+        snprintf(text, sizeof(text), "%sV", volts);
+        draw_tiny(canvas, 28, 63, AlignCenter, text);
+    } else {
         canvas_set_font(canvas, FontPrimary);
-        canvas_draw_str_aligned(canvas, 30, 21, AlignCenter, AlignBottom, "?");
+        canvas_draw_str_aligned(canvas, 28, 25, AlignCenter, AlignBottom, "?");
+        uint8_t x = draw_number(canvas, 0, 60, 4, volts, status_digits);
+        draw_tiny(canvas, x, unit_y, AlignLeft, "V");
     }
-    snprintf(text, sizeof(text), "%u.%02u", data->battery_mv / 1000, data->battery_mv % 1000 / 10);
-    uint8_t x = draw_number(canvas, 1, 62, 4, text, lower_digits);
-    draw_tiny(canvas, x, 63, AlignLeft, "V");
 
     bool known = (data->fields & NetatmoFieldLink) && data->link_db > NETATMO_NO_SIGNAL;
     uint8_t link = known ? netatmo_link_level(data->link_db) : 0;
     for(uint8_t i = 0; i < NETATMO_LINK_FULL; ++i) {
-        uint8_t height = 11 + i * 10;
-        x = 78 + i * 15;
+        uint8_t height = 7 + i * 7;
+        uint8_t x = 78 + i * 14;
         if(i < link) {
-            canvas_draw_box(canvas, x, 33 - height, 11, height);
+            canvas_draw_box(canvas, x, 32 - height, 10, height);
         } else {
-            canvas_draw_frame(canvas, x, 33 - height, 11, height);
+            canvas_draw_frame(canvas, x, 32 - height, 10, height);
         }
     }
     snprintf(text, sizeof(text), "--");
     if(known) snprintf(text, sizeof(text), "%d", data->link_db);
-    x = draw_number(canvas, 69, 59, 8, text, lower_digits);
-    draw_tiny(canvas, x, 63, AlignLeft, "dB");
+    uint8_t x = draw_number(canvas, 68, 60, 8, text, status_digits);
+    draw_tiny(canvas, x, unit_y, AlignLeft, "dB");
+
+    const uint8_t shares[] = {status.to_module, status.to_base};
+    x = 70;
+    for(uint8_t i = 0; i < COUNT_OF(shares); ++i, x += 32) {
+        if(shares[i] == NOT_KNOWN) continue;
+        snprintf(text, sizeof(text), "%u%%", shares[i]);
+        draw_direction(canvas, x, 63, i == 1);
+        draw_tiny(canvas, x + 7, 63, AlignLeft, text);
+    }
 }
 
 static void saver_draw(Canvas* canvas, void* context) {
@@ -542,13 +687,14 @@ static void saver_draw(Canvas* canvas, void* context) {
         const float* temp = values.outdoor ? &values.outdoor_c :
                             values.indoor  ? &values.indoor_c :
                                              NULL;
-        if(temp) draw_temp(canvas, 128, temp, app->fahrenheit, &full_digits);
+        uint8_t count = values.outdoor ? values.outdoor : values.indoor;
+        if(temp) draw_temp(canvas, 128, temp, count, app->fahrenheit, &full_digits);
     } else if(!sensor) {
     } else if(screen == ListReadingModule) {
         if(base) {
-            draw_base_state(canvas, base);
+            draw_base_state(canvas, app, base);
         } else {
-            draw_module(canvas, &sensor->data);
+            draw_module(canvas, app, sensor);
         }
     } else if(base) {
         draw_base_values(canvas, app, base);
