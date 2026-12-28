@@ -183,6 +183,7 @@ bool netatmo_record_parse(const char* line, NetatmoRecord* record) {
         parse_named(record, pos, "open ", NetatmoMetricOpen);
     }
     if(pos && record->kind == NetatmoKindBase) {
+        record->links = pos;
         const char* cycle = strstr(pos, "cycle ");
         if(cycle) {
             char* end;
@@ -302,6 +303,64 @@ void netatmo_report_overview(const NetatmoReport* report, NetatmoOverview* overv
     }
 }
 
+static void share_add(NetatmoShare* share, uint32_t missed, uint32_t total) {
+    if(missed > total) return;
+    share->missed += missed;
+    share->total += total;
+}
+
+/* A base and its modules have the same station byte; the last byte is the module number. */
+static NetatmoReportModule*
+    report_module(NetatmoReport* report, uint32_t base_id, uint8_t number) {
+    for(uint8_t i = 0; i < report->count; ++i) {
+        const uint32_t id = report->modules[i].id;
+        if(id >> 24 == 0x01 && (id >> 16 & 0xff) == (base_id >> 16 & 0xff) &&
+           (id >> 8 & 0xff) == 0x91 && (id & 0xff) == number) {
+            return &report->modules[i];
+        }
+    }
+    return NULL;
+}
+
+/* "02 03 04 cycle 6.409s M>B 02:12 of 94 B>M 02:3/80 03:0/85", see netatmo_csv_row().
+ * Older rows ("missed 02:12 of 94") only tell the number of polls if something was
+ * missed, which would give too high a share. */
+static void report_add_links(NetatmoReport* report, NetatmoReportModule* base, const char* links) {
+    const uint32_t base_id = base->id;
+    const char* missed = strstr(links, "M>B ");
+    const char* of = missed ? strstr(missed, " of ") : NULL;
+    if(of) {
+        const uint32_t polls = strtoul(of + 4, NULL, 10);
+        char* end;
+        for(const char* pos = links;; pos = end + 1) {
+            const uint32_t number = strtoul(pos, &end, 16);
+            if(end != pos + 2 || *end != ' ') break;
+            char name[8];
+            snprintf(name, sizeof(name), " %02X:", (unsigned)(number & 0xff));
+            const char* found = strstr(missed, name);
+            const uint32_t count = found && found < of ? strtoul(found + 4, NULL, 10) : 0;
+            share_add(&base->to_base, count, polls);
+            NetatmoReportModule* module = report_module(report, base_id, number);
+            if(module) share_add(&module->to_base, count, polls);
+        }
+    }
+    const char* pos = strstr(links, "B>M ");
+    if(!pos) return;
+    for(pos += 4;;) {
+        char* end;
+        const uint32_t number = strtoul(pos, &end, 16);
+        if(end != pos + 2 || *end != ':') break;
+        const uint32_t count = strtoul(end + 1, &end, 10);
+        if(*end != '/') break;
+        const uint32_t frames = strtoul(end + 1, &end, 10);
+        share_add(&base->to_module, count, frames);
+        NetatmoReportModule* module = report_module(report, base_id, number);
+        if(module) share_add(&module->to_module, count, frames);
+        if(*end != ' ') break;
+        pos = end + 1;
+    }
+}
+
 void netatmo_report_add(NetatmoReport* report, const NetatmoRecord* record) {
     uint8_t pos = 0;
     while(pos < report->count && report->modules[pos].id < record->id)
@@ -347,6 +406,7 @@ void netatmo_report_add(NetatmoReport* report, const NetatmoRecord* record) {
         if(record->metrics & (1 << i))
             stats_add(&module->stats[i], record->value[i], record->time);
     }
+    if(record->links) report_add_links(report, module, record->links);
 }
 
 void netatmo_trend_init(NetatmoTrend* trend, uint32_t id, uint32_t start, uint32_t span) {

@@ -27,6 +27,7 @@ typedef struct {
     uint32_t co2_raw; /* 0 = none */
     int16_t rssi; /* dBm at the Flipper, 0 = unknown */
     uint32_t cycle_ms; /* base station: time between its polls, 0 = unknown */
+    const char* links; /* base station: last column of the parsed line, or NULL */
 } NetatmoRecord;
 
 uint32_t netatmo_time(int year, int month, int day, int hour, int minute, int second);
@@ -37,8 +38,8 @@ void netatmo_time_pretty(uint32_t time, bool year, char* out, size_t size);
 
 /* "2026-12-24 08:15:30,...": only the time.  False if the line starts otherwise. */
 bool netatmo_record_time(const char* line, uint32_t* time);
-/* Parse one line; of the last column only the cycle of a base station and two
- * values of a valve are used.  False for the header,
+/* Parse one line; of the last column only two values of a valve and, for a base
+ * station, the cycle and links are used; links points into the line.  False for the header,
  * incomplete and damaged lines. */
 bool netatmo_record_parse(const char* line, NetatmoRecord* record);
 /* Work out CO2 with the current calibration, so that values from before and after
@@ -58,8 +59,8 @@ void netatmo_fresh_air_add(NetatmoFreshAir* search, const NetatmoRecord* record)
 
 /* Splits a file that is read in pieces into lines. */
 typedef struct {
-    char line[112]; /* longer lines are cut */
-    uint8_t length;
+    char line[512]; /* longer lines are cut; the longest are those of bases */
+    uint16_t length;
 } NetatmoLines;
 typedef void (*NetatmoLineCallback)(const char* line, void* context);
 void netatmo_lines_feed(
@@ -86,6 +87,12 @@ int32_t netatmo_stats_average(const NetatmoStats* stats); /* 0 without values */
 
 #define NETATMO_REPORT_MAX 32
 
+/* What was not heard, out of how many */
+typedef struct {
+    uint32_t missed;
+    uint32_t total;
+} NetatmoShare;
+
 typedef struct {
     uint32_t id;
     NetatmoKind kind;
@@ -95,6 +102,9 @@ typedef struct {
     int16_t strongest; /* dBm, 0 = unknown */
     uint32_t strongest_time;
     uint32_t cycle_ms; /* the shortest, as others can be a multiple of it; 0 = unknown */
+    /* Between a module and its base, or of all modules of a base */
+    NetatmoShare to_base; /* answers that the base did not hear */
+    NetatmoShare to_module; /* frames in which the module had not heard the base */
     NetatmoStats stats[NetatmoMetricCount];
 } NetatmoReportModule;
 

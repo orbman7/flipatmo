@@ -49,23 +49,24 @@
 #define CO2_ALERT_STEP    200
 #define CO2_ALERT_DEFAULT 1600
 
-#define SENSOR_MAX     24 /* a few stations with their modules */
-#define RECENT_MS      (15 * 60 * 1000) /* older values are marked */
-#define CO2_RECENT_MS  (20 * 60 * 1000) /* the same for CO2 values, which come less often */
-#define LIST_ACTIVE_MS 30000 /* stations not heard since go to the end of the list */
-#define NEAR_MS        60000 /* an older signal does not tell how near a device is */
-#define NEARER_DB      6 /* a smaller difference between two devices means little */
-#define REFRESH_MS     500
-#define BASE_ROW_MS    (10 * 60 * 1000) /* a base station sends every 6 s */
-#define BASE_LOST_MS   60000
+#define SENSOR_MAX    24 /* a few stations with their modules */
+#define RECENT_MS     (15 * 60 * 1000) /* older values are marked */
+#define CO2_RECENT_MS (20 * 60 * 1000) /* the same for CO2 values, which come less often */
+#define IN_REACH_MS \
+    30000 /* not heard since: out of reach, and stations go to the end of the list */
+#define NEAR_MS       60000 /* an older signal does not tell how near a device is */
+#define NEARER_DB     6 /* a smaller difference between two devices means little */
+#define REFRESH_MS    500
+#define BASE_ROW_MS   (10 * 60 * 1000) /* a base station sends every 6 s */
+#define BASE_LOST_MS  60000
 /* Mark next to the ID after a frame.  It goes at the first refresh after this
  * time, so it shows for 2 s (long frames: 3 s) on average. */
-#define HEARD_MS       (2000 - REFRESH_MS / 2)
-#define HEARD_LONG_MS  (3000 - REFRESH_MS / 2)
-#define EVENT_FRAME    1
-#define EVENT_WAKE     2 /* a key ends the screensaver */
-#define RSSI_HISTORY   6
-#define RSSI_FRAMES    4 /* about 25 s, a device sends every 6 s */
+#define HEARD_MS      (2000 - REFRESH_MS / 2)
+#define HEARD_LONG_MS (3000 - REFRESH_MS / 2)
+#define EVENT_FRAME   1
+#define EVENT_WAKE    2 /* a key ends the screensaver */
+#define RSSI_HISTORY  6
+#define RSSI_FRAMES   4 /* about 25 s, a device sends every 6 s */
 
 typedef enum {
     ViewIdMain,
@@ -133,10 +134,13 @@ typedef struct {
     bool cycle_saved; /* its rows have the cycle */
     NetatmoPollRows poll_rows; /* base: polls with data; heating module: its frames */
     NetatmoPollCounts poll_counts; /* since the last row */
+    uint32_t unheard; /* base: how often its modules had not heard it, since the start */
+    NetatmoPollRows unheard_rows; /* extra rows when that changes */
     NetatmoCycle cycle;
     NetatmoSystem system; /* of a base */
     NetatmoAnswers answers; /* module: what its base says */
     uint32_t last_answer;
+    NetatmoAnswers polls; /* module: whether it heard its base, from its own frames */
     uint32_t frames;
 } Sensor;
 
@@ -346,6 +350,7 @@ bool co2_is_recent(const Sensor* sensor);
 uint32_t sensor_age(const Sensor* sensor);
 Sensor* sensor_find(App* app, uint32_t id);
 typedef bool (*SensorFilter)(const App* app, const Sensor* sensor);
+bool in_reach(const App* app, const Sensor* sensor);
 bool heard_lately(const App* app, const Sensor* sensor);
 const Sensor* nearest_sensor(const App* app, SensorFilter filter, uint32_t preferred);
 bool nearest_is_clear(const App* app, const Sensor* nearest);
@@ -354,7 +359,9 @@ void update_co2(App* app, Sensor* sensor);
 void update_all_co2(App* app);
 bool is_linked(const NetatmoReading* base, const NetatmoReading* data, uint8_t link);
 void note_answers(App* app, const NetatmoReading* base);
+bool base_hears_known(const Sensor* sensor);
 uint8_t missed_percent(const Sensor* sensor);
+bool module_missed_polls(const Sensor* sensor);
 bool apply_frame(App* app, const RxFrame* frame);
 void co2_alarm(App* app, uint32_t id);
 void correct_kind(App* app, NetatmoReading* reading);

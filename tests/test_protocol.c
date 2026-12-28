@@ -343,16 +343,25 @@ static void test_long_polls(void) {
         netatmo_poll_count(&counts, &r);
     }
     assert(netatmo_csv_row(&r, "t", 0, 6409, &counts, -90, row, sizeof(row)));
-    assert(!strcmp(
-        row, "t,0012907E,Base,,,,,,,,,-90,02 03 04 cycle 6.409s missed 02:12 04:1 of 94\n"));
+    assert(
+        !strcmp(row, "t,0012907E,Base,,,,,,,,,-90,02 03 04 cycle 6.409s M>B 02:12 04:1 of 94\n"));
     memset(&counts, 0, sizeof(counts));
     values[3] = 0xb1;
     assert(decode_base(values, sizeof(values), &r));
     netatmo_poll_count(&counts, &r);
     assert(netatmo_csv_row(&r, "t", 0, 0, &counts, -90, row, sizeof(row)));
-    assert(!strcmp(row, "t,0012907E,Base,,,,,,,,,-90,02 03 04 value 03:B1\n"));
+    assert(!strcmp(row, "t,0012907E,Base,,,,,,,,,-90,02 03 04 M>B none of 1 value 03:B1\n"));
+    /* and polls that a module missed */
+    NetatmoReading status = {.id = 0x01129103, .fields = NetatmoFieldLink, .link_db = -120};
+    netatmo_frame_count(&counts, &status);
+    status.link_db = -80;
+    netatmo_frame_count(&counts, &status);
+    status.id = 0x01129102;
+    netatmo_frame_count(&counts, &status);
+    assert(netatmo_csv_row(&r, "t", 0, 0, &counts, -90, row, sizeof(row)));
+    assert(strstr(row, ",02 03 04 M>B none of 1 B>M 02:0/1 03:1/2 value 03:B1\n"));
     /* the most there can be: all modules missed and with other values, and data */
-    char longest_row[512];
+    char longest_row[800];
     memset(&counts, 0, sizeof(counts));
     assert(decode_base(payload, sizeof(payload), &r));
     for(uint32_t i = 0; i < 300; ++i) {
@@ -360,11 +369,17 @@ static void test_long_polls(void) {
             r.links[j].value = i == 200 ? 0xb0 : 0x88;
         netatmo_poll_count(&counts, &r);
     }
+    status.link_db = -120;
+    for(uint32_t i = 0; i < 300 * r.link_count; ++i) {
+        status.id = r.links[i % r.link_count].module;
+        netatmo_frame_count(&counts, &status);
+    }
     assert(counts.polls == 255 && counts.missed[2] == 254);
     assert(netatmo_csv_row(
         &r, "2026-12-28 12:00:00", 0, 4294967295u, &counts, -100, longest_row, sizeof(longest_row)));
-    assert(strstr(longest_row, " 15:254 of 255 value 02:B0 "));
+    assert(strstr(longest_row, " 15:254 of 255 B>M 02:255/255 "));
     assert(strlen(strstr(longest_row, "data ")) == 6 + 34); /* not cut off */
+    assert(strstr(longest_row, " value 02:B0 ") - longest_row < 511); /* read by the history */
 
     /* Missed answers of a module in the last 64 polls */
     NetatmoAnswers answers = {0};

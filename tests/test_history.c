@@ -128,6 +128,30 @@ int main(int argc, char** argv) {
         &base, "2028-02-29 12:00:00", 0, 10060, NULL, -61, base_row, sizeof(base_row)));
     assert(netatmo_record_parse(base_row, &r) && r.cycle_ms == 10060);
 
+    /* What a base and its modules did not hear.  Another station does not count. */
+    {
+        static const char* const lines[] = {
+            "2026-12-28 12:00:00,01129102,Outdoor,5.0,90,,,,,2655,-87,-67,",
+            "2026-12-28 12:00:00,01139102,Outdoor,5.0,90,,,,,2655,-87,-67,",
+            "2026-12-28 12:00:01,0012907E,Base,,,,,,,,,-69,02 03 cycle 6.409s missed 02:12 of 94",
+            ("2026-12-28 12:10:01,0012907E,Base,,,,,,,,,-69,"
+             "02 03 cycle 6.409s M>B 02:12 of 94 B>M 02:3/80 03:0/85"),
+            "2026-12-28 12:20:01,0012907E,Base,,,,,,,,,-69,02 03 M>B none of 90 B>M 02:1/70 data 25",
+        };
+        static NetatmoReport links;
+        for(uint8_t i = 0; i < sizeof(lines) / sizeof(lines[0]); ++i) {
+            assert(netatmo_record_parse(lines[i], &r));
+            netatmo_report_add(&links, &r);
+        }
+        const NetatmoReportModule* m = links.modules;
+        assert(links.count == 3 && m[0].id == 0x0012907E && m[1].id == 0x01129102);
+        assert(m[1].to_base.missed == 12 && m[1].to_base.total == 184);
+        assert(m[1].to_module.missed == 4 && m[1].to_module.total == 150);
+        assert(m[0].to_base.missed == 12 && m[0].to_base.total == 368);
+        assert(m[0].to_module.missed == 4 && m[0].to_module.total == 235);
+        assert(!m[2].to_base.total && !m[2].to_module.total);
+    }
+
     const char* bad[] = {
         "",
         NETATMO_CSV_HEADER,

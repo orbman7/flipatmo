@@ -483,23 +483,52 @@ void netatmo_answer_add(NetatmoAnswers* answers, uint8_t value) {
 }
 
 uint8_t netatmo_missed_percent(const NetatmoAnswers* answers) {
-    if(answers->polls < 10) return 0;
+    if(answers->polls < NETATMO_ANSWERS_MIN) return 0;
     uint32_t missed = 0;
     for(uint64_t bits = answers->missed; bits; bits &= bits - 1)
         missed++;
     return (uint8_t)((missed * 100 + answers->polls / 2) / answers->polls);
 }
 
-/* " missed 02:12 03:1 value 04:B0", nothing if all modules were always heard */
+void netatmo_frame_count(NetatmoPollCounts* counts, const NetatmoReading* module) {
+    const uint8_t number = module->id & 0xff;
+    if(!(module->fields & NetatmoFieldLink) || number >= NETATMO_MODULE_MAX) return;
+    if(counts->frames[number] == UINT8_MAX) return;
+    counts->frames[number]++;
+    if(module->link_db <= NETATMO_NO_SIGNAL) counts->unheard[number]++;
+}
+
+/* " M>B 02:12 03:1 of 94 B>M 02:3/80 03:0/85 value 04:B0": what the base did not hear, in
+ * how many polls, and what each module did not hear, in how many of its frames */
 static size_t poll_counts_text(const NetatmoPollCounts* counts, char* out, size_t size) {
     size_t used = 0;
-    for(uint8_t i = 0; i < NETATMO_MODULE_MAX && used < size; ++i) {
-        if(!counts->missed[i]) continue;
-        used += snprintf(
-            out + used, size - used, "%s%02X:%u", used ? " " : " missed ", i, counts->missed[i]);
+    if(counts->polls) {
+        bool any = false;
+        used += snprintf(out, size, " M>B");
+        for(uint8_t i = 0; i < NETATMO_MODULE_MAX && used < size; ++i) {
+            if(!counts->missed[i]) continue;
+            used += snprintf(out + used, size - used, " %02X:%u", i, counts->missed[i]);
+            any = true;
+        }
+        if(used < size) {
+            used +=
+                snprintf(out + used, size - used, "%s of %u", any ? "" : " none", counts->polls);
+        }
     }
-    if(used && used < size) used += snprintf(out + used, size - used, " of %u", counts->polls);
     bool first = true;
+    for(uint8_t i = 0; i < NETATMO_MODULE_MAX && used < size; ++i) {
+        if(!counts->frames[i]) continue;
+        used += snprintf(
+            out + used,
+            size - used,
+            "%s %02X:%u/%u",
+            first ? " B>M" : "",
+            i,
+            counts->unheard[i],
+            counts->frames[i]);
+        first = false;
+    }
+    first = true;
     for(uint8_t i = 0; i < NETATMO_MODULE_MAX && used < size; ++i) {
         if(!counts->other[i]) continue;
         used += snprintf(
@@ -520,7 +549,7 @@ bool netatmo_csv_row(
     size_t size) {
     char temp[12] = "", humidity[8] = "", ppm[8] = "", co2[12] = "";
     char wind[12] = "", wind_dir[8] = "", battery[8] = "", link[8] = "";
-    char raw[416] = ""; /* the most: a poll with all that can be added */
+    char raw[672] = ""; /* the most: a poll with all that can be added */
     uint8_t fields = reading->fields;
 
     if(fields & NetatmoFieldTemp) {

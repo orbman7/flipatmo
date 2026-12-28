@@ -59,14 +59,6 @@ static char kind_char(NetatmoKind kind) {
     }
 }
 
-static void format_db(int value, char* out, size_t size) {
-    if(value <= NETATMO_NO_SIGNAL) {
-        snprintf(out, size, "none");
-    } else {
-        snprintf(out, size, "%ddB", value);
-    }
-}
-
 static void format_temp(const NetatmoReading* data, bool fahrenheit, char* out, size_t size) {
     float value = fahrenheit ? netatmo_fahrenheit(data->temp_c) : data->temp_c;
     snprintf(out, size, "%.1f%c", (double)value, fahrenheit ? 'F' : 'C');
@@ -135,7 +127,9 @@ static void
         snprintf(out, size, data->fields & (NetatmoFieldBattery | NetatmoFieldLink) ? "" : "--");
         break;
     case ListReadingSignal:
-        snprintf(out, size, "%d", sensor->rssi); /* dBm, see draw_main() */
+        /* dBm, see draw_main() */
+        snprintf(out, size, "--");
+        if(in_reach(NULL, sensor)) snprintf(out, size, "%d", sensor->rssi);
         break;
     default:
         if(data->kind == NetatmoKindOutdoor || data->kind == NetatmoKindIndoor) {
@@ -186,7 +180,7 @@ static const uint8_t heartbeat[] = {0x04, 0x04, 0x4B, 0x28, 0x10}; /* 7x5 */
 static const uint8_t heartbeat_peak[] = {0x02, 0x02, 0x05}; /* 3x3 */
 /* 6 x 6: the value is old */
 static const uint8_t small_clock[] = {0x1e, 0x25, 0x25, 0x2d, 0x21, 0x1e};
-/* 7x7: the base missed answers */
+/* 7x7: a module and its base do not always hear each other */
 static const uint8_t warning_sign[] = {0x08, 0x1c, 0x14, 0x36, 0x3e, 0x77, 0x7f};
 /* 9x9 */
 static const uint8_t dish[] = {
@@ -238,7 +232,6 @@ static void draw_link(Canvas* canvas, uint8_t x, uint8_t y, uint8_t level) {
     }
 }
 
-/* In the same order as on the detail page: link, warning, battery */
 static void draw_module_state(Canvas* canvas, const Sensor* sensor, uint8_t text_y) {
     const NetatmoReading* data = &sensor->data;
     if((data->fields & NetatmoFieldBattery) && netatmo_battery_percent_known(data)) {
@@ -248,21 +241,27 @@ static void draw_module_state(Canvas* canvas, const Sensor* sensor, uint8_t text
         snprintf(text, sizeof(text), "%.1fV", (double)(data->battery_mv * 0.001f));
         draw_tiny(canvas, 105, text_y - 1, text);
     }
-    if(missed_percent(sensor)) canvas_draw_xbm(canvas, 97, text_y - 7, 7, 7, warning_sign);
+    /* Which direction has a problem: base to module, module to base, or both */
+    bool to_module = module_missed_polls(sensor);
+    bool to_base = missed_percent(sensor);
+    if(to_module || to_base) {
+        canvas_draw_xbm(canvas, 79, text_y - 7, 7, 7, warning_sign);
+        draw_tiny(canvas, 88, text_y - 1, !to_base ? "B>M" : to_module ? "B<>M" : "M>B");
+    }
     if(data->fields & NetatmoFieldLink) {
-        draw_link(canvas, 84, text_y - 7, netatmo_link_level(data->link_db));
+        draw_link(canvas, 66, text_y - 7, netatmo_link_level(data->link_db));
     }
 }
 
 /* The longer, the nearer: from -100 dBm, hardly received, to -30 dBm.  Right next to a
- * device, -24 to -36 dBm were measured. */
-static void draw_signal_bar(Canvas* canvas, uint8_t x, uint8_t text_y, int16_t rssi) {
+ * device, -24 to -36 dBm were measured.  Empty for a device that is out of reach. */
+static void draw_signal_bar(Canvas* canvas, uint8_t x, uint8_t text_y, const Sensor* sensor) {
     const int width = 28;
-    int length = (rssi + 100) * width / 70;
+    int length = (sensor->rssi + 100) * width / 70;
     if(length < 1) length = 1;
     if(length > width) length = width;
     canvas_draw_frame(canvas, x, text_y - 7, width + 2, 7);
-    canvas_draw_box(canvas, x + 1, text_y - 6, length, 5);
+    if(in_reach(NULL, sensor)) canvas_draw_box(canvas, x + 1, text_y - 6, length, 5);
 }
 
 /* At the right edge, pointing left to the value: this device is the nearest. */
@@ -361,7 +360,7 @@ static void draw_sensor_row(
     }
 
     if(reading_mode == ListReadingSignal && !old) {
-        draw_signal_bar(canvas, 66, text_y, sensor->rssi);
+        draw_signal_bar(canvas, 66, text_y, sensor);
     }
     if(old) {
         canvas_draw_xbm(canvas, 122, text_y - 6, 6, 6, small_clock);
@@ -479,7 +478,7 @@ void draw_main(Canvas* canvas, void* context) {
             if(first > 0) canvas_draw_line(canvas, 116 - i, 54 + i, 116 + i, 54 + i);
             if(first + 4 < count) canvas_draw_line(canvas, 116 - i, 62 - i, 116 + i, 62 - i);
         }
-        const Sensor* nearest = finding ? nearest_sensor(app, heard_lately, 0) : NULL;
+        const Sensor* nearest = finding ? nearest_sensor(app, in_reach, 0) : NULL;
         canvas_set_font(canvas, FontKeyboard);
         for(uint8_t row = 0; row < 4; ++row) {
             uint8_t index = first + row;
@@ -719,24 +718,30 @@ static void draw_valve(Canvas* canvas, const NetatmoReading* data, bool fahrenhe
     canvas_draw_str(canvas, 128 - strlen(text) * 6, 51, text);
 }
 
+/* Base to module: how well the module hears its base */
 static void draw_link_db(Canvas* canvas, uint8_t y, int8_t link_db) {
-    char text[12];
-    draw_link(canvas, 2, y - 7, netatmo_link_level(link_db));
-    format_db(link_db, text, sizeof(text));
+    char text[12] = "none";
+    bool heard = link_db > NETATMO_NO_SIGNAL;
+    if(heard) snprintf(text, sizeof(text), "%d", link_db);
+    draw_tiny(canvas, 2, y - 1, "B>M");
     canvas_draw_str(canvas, 15, y, text);
+    if(heard) draw_tiny(canvas, 16 + strlen(text) * 6, y - 1, "dB");
 }
 
-/* Like the top line of a phone: link to the base, answers that the base missed, battery */
+/* Like the top line of a phone: how well module and base hear each other, and the battery */
 static void draw_status(Canvas* canvas, const Sensor* sensor) {
     const NetatmoReading* data = &sensor->data;
     char text[12];
     if(data->fields & NetatmoFieldLink) draw_link_db(canvas, 23, data->link_db);
-    uint8_t missed = missed_percent(sensor);
-    if(missed) {
-        canvas_draw_xbm(canvas, 55, 16, 7, 7, warning_sign);
-        snprintf(text, sizeof(text), "%u", missed);
+    if(data->kind != NetatmoKindBase) { /* module to base: the share of answers it heard */
+        draw_tiny(canvas, 50, 22, "M>B");
+        if(base_hears_known(sensor)) {
+            snprintf(text, sizeof(text), "%u", 100 - missed_percent(sensor));
+            canvas_draw_xbm(canvas, 63 + strlen(text) * 6, 18, 3, 5, small_percent);
+        } else {
+            snprintf(text, sizeof(text), "--");
+        }
         canvas_draw_str(canvas, 63, 23, text);
-        canvas_draw_xbm(canvas, 63 + strlen(text) * 6, 18, 3, 5, small_percent);
     }
     if(data->fields & NetatmoFieldBattery) {
         bool known = netatmo_battery_percent_known(data);
@@ -755,6 +760,8 @@ static void draw_status(Canvas* canvas, const Sensor* sensor) {
     }
 }
 
+#define HEARD_UNKNOWN 255
+
 void draw_detail(Canvas* canvas, void* context) {
     App* app = app_from_model(context);
     Sensor sensor = {0};
@@ -764,6 +771,19 @@ void draw_detail(Canvas* canvas, void* context) {
     if(app->sensor_count > 0 && app->selected < app->sensor_count) {
         sensor = app->sensors[app->selected];
         valid = sensor.used;
+    }
+    /* Base: the share of answers that it heard from each module */
+    uint8_t heard[NETATMO_LINKS_MAX];
+    memset(heard, HEARD_UNKNOWN, sizeof(heard));
+    if(sensor.data.kind == NetatmoKindBase) {
+        for(uint8_t i = 0; i < app->sensor_count; ++i) {
+            const Sensor* module = &app->sensors[i];
+            if(!base_hears_known(module)) continue;
+            for(uint8_t link = 0; link < sensor.data.link_count; ++link) {
+                if(!is_linked(&sensor.data, &module->data, link)) continue;
+                heard[link] = 100 - missed_percent(module);
+            }
+        }
     }
     char device[NETATMO_NAME_SIZE];
     format_device(app, sensor.data.id, device, sizeof(device));
@@ -820,29 +840,40 @@ void draw_detail(Canvas* canvas, void* context) {
         canvas_draw_str(canvas, 2, 51, "Room not known yet");
         break;
     case NetatmoKindBase:
-        /* The base polls these modules; the value sent with each one is shown
-         * as hex because its meaning is not certain. */
-        if(netatmo_cycle_ms(&sensor.cycle)) {
+        /* Its modules, and how many of their answers it heard */
+        canvas_draw_str(canvas, 2, 22, "Base hears (M>B):");
+        for(uint8_t i = 0; i < data->link_count; ++i) {
+            const uint8_t value = data->links[i].value;
+            const bool wide = data->link_count <= 7;
+            const uint8_t x = 2 + (wide ? i * 18 : i % 8 * 16);
+            const uint8_t y = wide ? 32 : 32 + i / 8 * 10; /* up to three rows */
+            snprintf(line, sizeof(line), "%02X", data->links[i].module);
+            canvas_draw_str(canvas, x, y, line);
+            if(!wide) { /* no room for more than a mark */
+                bool missed = value == NETATMO_POLL_MISSED ||
+                              (heard[i] != HEARD_UNKNOWN && heard[i] < 100);
+                if(missed) draw_tiny(canvas, x + 12, y, "!");
+                continue;
+            }
+            if(heard[i] != HEARD_UNKNOWN) {
+                snprintf(line, sizeof(line), "%u%%", heard[i]);
+            } else if(value == NETATMO_POLL_HEARD || value == NETATMO_POLL_MISSED) {
+                /* The Flipper does not receive the module: only the last poll */
+                snprintf(line, sizeof(line), value == NETATMO_POLL_HEARD ? "yes" : "no");
+            } else {
+                snprintf(line, sizeof(line), "%02X", value); /* unknown meaning */
+            }
+            draw_tiny(canvas, x, 40, line);
+        }
+        if(netatmo_cycle_ms(&sensor.cycle)) { /* time between two polls */
             uint32_t cycle = netatmo_cycle_ms(&sensor.cycle);
             snprintf(
                 line,
                 sizeof(line),
-                "Polls every %lu.%03lus:",
+                "%lu.%03lus",
                 (unsigned long)(cycle / 1000),
                 (unsigned long)(cycle % 1000));
-        } else {
-            snprintf(line, sizeof(line), "Polls modules:");
-        }
-        canvas_draw_str(canvas, 2, 22, line);
-        for(uint8_t i = 0; i < data->link_count; ++i) {
-            snprintf(line, sizeof(line), "%02X", data->links[i].module);
-            if(data->link_count > 7) { /* up to three rows, without the values */
-                canvas_draw_str(canvas, 2 + i % 8 * 16, 32 + i / 8 * 10, line);
-                continue;
-            }
-            canvas_draw_str(canvas, 2 + i * 18, 32, line);
-            snprintf(line, sizeof(line), "%02X", data->links[i].value);
-            canvas_draw_str(canvas, 2 + i * 18, 42, line);
+            draw_tiny(canvas, 128 - strlen(line) * 4, 51, line);
         }
         if(sensor.system && data->link_count <= 16) {
             canvas_draw_str(

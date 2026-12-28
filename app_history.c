@@ -204,17 +204,19 @@ void report_close(App* app) {
     free(report);
 }
 
-/* The pages of a module: a summary, one for each kind of value it has, and the
- * calibration of a CO2 module. */
+/* The pages of a module: a summary, one for each kind of value it has, how well it and its
+ * base heard each other, and the calibration of a CO2 module. */
 typedef enum {
     ReportPageSummary,
     ReportPageMetric, /* + NetatmoMetric */
-    ReportPageCalibration = ReportPageMetric + NetatmoMetricCount,
+    ReportPageLink = ReportPageMetric + NetatmoMetricCount,
+    ReportPageCalibration,
     ReportPageCount,
 } ReportPage;
 
 static bool report_has_page(const NetatmoReportModule* module, uint8_t page) {
     if(page == ReportPageSummary) return true;
+    if(page == ReportPageLink) return module->to_base.total || module->to_module.total;
     if(page == ReportPageCalibration) return module->kind == NetatmoKindIndoor;
     return module->stats[page - ReportPageMetric].count > 0;
 }
@@ -274,6 +276,7 @@ static void draw_report_summary(Canvas* canvas, const NetatmoReportModule* modul
     canvas_draw_str(canvas, 30, 34, time);
     snprintf(line, sizeof(line), "%lu records", (unsigned long)module->records);
     canvas_draw_str(canvas, 2, 44, line);
+    const uint8_t free_width = 120 - canvas_string_width(canvas, line);
     for(uint8_t i = 0; i < NetatmoMetricCount; ++i) {
         if(!module->stats[i].count) continue;
         canvas_draw_str_aligned(canvas, 126, 44, AlignRight, AlignBottom, "Values >");
@@ -281,22 +284,60 @@ static void draw_report_summary(Canvas* canvas, const NetatmoReportModule* modul
     }
     if(module->cycle_ms) {
         const NetatmoSystem system = netatmo_cycle_system(module->cycle_ms);
+        const char* name = system == NetatmoSystemHeating ? "Heating " :
+                           system == NetatmoSystemWeather ? "Weather " :
+                                                            "Cycle ";
         snprintf(
             line,
             sizeof(line),
-            "%s %lu.%03lu s",
-            system == NetatmoSystemHeating ? "Heating" :
-            system == NetatmoSystemWeather ? "Weather" :
-                                             "Cycle",
+            "%s%lu.%03lu s%s",
+            name,
             (unsigned long)(module->cycle_ms / 1000),
-            (unsigned long)(module->cycle_ms % 1000));
-        canvas_draw_str_aligned(canvas, 126, 44, AlignRight, AlignBottom, line);
+            (unsigned long)(module->cycle_ms % 1000),
+            report_has_page(module, ReportPageLink) ? " >" : "");
+        const char* text = line;
+        if(canvas_string_width(canvas, text) > free_width) text += strlen(name);
+        canvas_draw_str_aligned(canvas, 126, 44, AlignRight, AlignBottom, text);
     }
     if(!module->strongest) return;
     canvas_draw_str(canvas, 2, 54, "Strongest signal (closest):");
     netatmo_time_pretty(module->strongest_time, false, time, sizeof(time));
     snprintf(line, sizeof(line), "%d dBm,  %s", module->strongest, time);
     canvas_draw_str(canvas, 2, 63, line);
+}
+
+static void draw_report_share(Canvas* canvas, uint8_t y, const char* title, NetatmoShare share) {
+    char line[40];
+    canvas_set_font(canvas, FontSecondary);
+    canvas_draw_str(canvas, 2, y, title);
+    if(!share.total) {
+        canvas_draw_str(canvas, 2, y + 11, "not known");
+        return;
+    }
+    snprintf(
+        line, sizeof(line), "%lu of %lu", (unsigned long)share.missed, (unsigned long)share.total);
+    canvas_draw_str_aligned(canvas, 126, y + 11, AlignRight, AlignBottom, line);
+    uint32_t tenths = (uint32_t)(((uint64_t)share.missed * 1000 + share.total / 2) / share.total);
+    if(share.missed && !tenths) tenths = 1;
+    canvas_set_font(canvas, FontPrimary);
+    snprintf(
+        line,
+        sizeof(line),
+        "%lu.%lu%%",
+        (unsigned long)(tenths / 10),
+        (unsigned long)(tenths % 10));
+    canvas_draw_str(canvas, 2, y + 11, line);
+}
+
+/* How often a module and its base did not hear each other; for a base with all modules */
+static void draw_report_link(Canvas* canvas, const NetatmoReportModule* module) {
+    const bool base = module->kind == NetatmoKindBase;
+    draw_report_share(canvas, 24, "Missed by the base (M>B)", module->to_base);
+    draw_report_share(
+        canvas,
+        50,
+        base ? "Missed by its modules (B>M)" : "Missed by the module (B>M)",
+        module->to_module);
 }
 
 /* CO2 calibration of a module */
@@ -423,6 +464,8 @@ void draw_report(Canvas* canvas, void* context) {
         if(page != ReportPageSummary) draw_report_dots(canvas, module, page);
         if(page == ReportPageSummary) {
             draw_report_summary(canvas, module);
+        } else if(page == ReportPageLink) {
+            draw_report_link(canvas, module);
         } else if(page == ReportPageCalibration) {
             draw_report_calibration(canvas, app, module);
         } else {

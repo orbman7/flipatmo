@@ -534,10 +534,12 @@ void csv_append(App* app, RxFrame* frame) {
     uint16_t ppm = 0;
     const NetatmoCo2Cal* cal = calibration_find(app, reading->id);
     if(cal && (reading->fields & NetatmoFieldCo2)) ppm = netatmo_co2_ppm(cal, reading->co2_raw);
-    char line[512];
-    if(!netatmo_csv_row(reading, time, ppm, cycle_ms, &counts, frame->rssi, line, sizeof(line)))
-        return;
-    row.line = strdup(line);
+    const size_t size = 800;
+    char* line = malloc(size); /* too large for the stack */
+    bool ok = netatmo_csv_row(reading, time, ppm, cycle_ms, &counts, frame->rssi, line, size);
+    if(ok) row.line = strdup(line);
+    free(line);
+    if(!ok) return;
 
     furi_mutex_acquire(app->mutex, FuriWaitForever);
     /* Full: give up the oldest, except the first one, which is being saved. */

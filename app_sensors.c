@@ -30,6 +30,12 @@ Sensor* sensor_find(App* app, uint32_t id) {
 
 /* --- The nearest device: the one with the strongest signal --- */
 
+/* Still received now.  Weather modules send every 6 s, heating ones every 11 s. */
+bool in_reach(const App* app, const Sensor* sensor) {
+    UNUSED(app);
+    return furi_get_tick() - sensor->last_seen <= IN_REACH_MS;
+}
+
 /* Devices send every 6 s, so one that was not heard for a while may be far away now. */
 bool heard_lately(const App* app, const Sensor* sensor) {
     UNUSED(app);
@@ -119,7 +125,7 @@ static void sort_sensors(App* app) {
             .sync = sensor->data.sync,
             .place = sensor->place,
             .base = sensor->data.kind == NetatmoKindBase,
-            .active = now - sensor->last_seen <= LIST_ACTIVE_MS,
+            .active = now - sensor->last_seen <= IN_REACH_MS,
         };
     }
     netatmo_list_order(items, app->sensor_count, order);
@@ -205,9 +211,19 @@ void note_answers(App* app, const NetatmoReading* base) {
     furi_mutex_release(app->mutex);
 }
 
+bool base_hears_known(const Sensor* sensor) {
+    return is_recent(sensor->last_answer) && sensor->answers.polls >= NETATMO_ANSWERS_MIN;
+}
+
 /* How many of the last answers of a module its base missed, 0 if not known */
 uint8_t missed_percent(const Sensor* sensor) {
     return is_recent(sensor->last_answer) ? netatmo_missed_percent(&sensor->answers) : 0;
+}
+
+/* The other direction: the module did not hear its base, now or in its last frames */
+bool module_missed_polls(const Sensor* sensor) {
+    if(!(sensor->data.fields & NetatmoFieldLink) || !is_recent(sensor->last_seen)) return false;
+    return sensor->data.link_db <= NETATMO_NO_SIGNAL || netatmo_missed_percent(&sensor->polls);
 }
 
 /* Tell weather stations from heating systems.  Modules are the best proof, then what the
@@ -275,13 +291,20 @@ bool apply_frame(App* app, const RxFrame* frame) {
         }
     }
 
+    if(in->fields & NetatmoFieldLink) {
+        if(!is_recent(sensor->last_seen)) sensor->polls = (NetatmoAnswers){0};
+        netatmo_answer_add(
+            &sensor->polls,
+            in->link_db <= NETATMO_NO_SIGNAL ? NETATMO_POLL_MISSED : NETATMO_POLL_HEARD);
+    }
     update_co2(app, sensor);
     if((in->fields & NetatmoFieldWind) && in->wind_kmh > sensor->wind_max_kmh) {
         sensor->wind_max_kmh = in->wind_kmh;
     }
     /* A short burst lasts about 1 ms and can fall between two RSSI samples, so
-     * every third value or so is far too low.  The best of the last ones counts. */
-    if(is_new) {
+     * every third value or so is far too low.  The best of the last ones counts, but
+     * not from before it was out of reach. */
+    if(is_new || !in_reach(app, sensor)) {
         for(uint8_t i = 0; i < RSSI_FRAMES; ++i)
             sensor->rssi_frames[i] = frame->rssi;
     }
@@ -302,6 +325,14 @@ bool apply_frame(App* app, const RxFrame* frame) {
     if(in->kind == NetatmoKindBase) {
         netatmo_cycle_add(&sensor->cycle, frame->tick);
         netatmo_poll_count(&sensor->poll_counts, in);
+    } else {
+        for(uint8_t i = 0; i < app->sensor_count; ++i) {
+            Sensor* base = &app->sensors[i];
+            if(base->data.kind != NetatmoKindBase || base->data.sync != in->sync) continue;
+            netatmo_frame_count(&base->poll_counts, in);
+            if((in->fields & NetatmoFieldLink) && in->link_db <= NETATMO_NO_SIGNAL)
+                base->unheard++;
+        }
     }
     update_system(app, sensor);
     sensor->frames++;
@@ -312,7 +343,10 @@ bool apply_frame(App* app, const RxFrame* frame) {
     return is_new;
 }
 
-/* True every 10 minutes for a base station that is in the list, so not for noise, and once
+/* Polls that the modules missed are saved like other changes: the first five, then at most
+ * one row per minute, later one per 5 minutes.
+ *
+ * True every 10 minutes for a base station that is in the list, so not for noise, and once
  * more when its cycle is known.  Changed data in a poll has its own rule; data that was
  * saved already is taken out of the poll.  The counts since the last row start again. */
 bool base_row_due(App* app, NetatmoReading* base, uint32_t* cycle_ms, NetatmoPollCounts* counts) {
@@ -339,6 +373,12 @@ bool base_row_due(App* app, NetatmoReading* base, uint32_t* cycle_ms, NetatmoPol
     } else if(sensor) {
         due = !sensor->last_row || now - sensor->last_row >= BASE_ROW_MS ||
               (*cycle_ms && !sensor->cycle_saved);
+    }
+    if(due && sensor) {
+        sensor->unheard_rows.data = sensor->unheard; /* in this row */
+    } else if(sensor && netatmo_poll_row_due(&sensor->unheard_rows, sensor->unheard, now)) {
+        due = true;
+        base->poll_data = 0; /* not its turn */
     }
     if(due && sensor) {
         sensor->last_row = now ? now : 1;

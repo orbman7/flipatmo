@@ -267,11 +267,17 @@ typedef struct {
     uint8_t polls; /* counting stops at 255 */
     uint8_t missed[NETATMO_MODULE_MAX];
     uint8_t other[NETATMO_MODULE_MAX]; /* last value of unknown meaning, 0 if none */
+    /* The other direction: frames of each module, and how many said "base not heard" */
+    uint8_t frames[NETATMO_MODULE_MAX];
+    uint8_t unheard[NETATMO_MODULE_MAX];
 } NetatmoPollCounts;
 
 void netatmo_poll_count(NetatmoPollCounts* counts, const NetatmoReading* base);
+/* Add a frame of a module to the counts of its base */
+void netatmo_frame_count(NetatmoPollCounts* counts, const NetatmoReading* module);
 
-/* Whether the base heard one module in the last polls, up to 64 (7 minutes) */
+/* Whether the base heard one module in the last polls, up to 64 (7 minutes), or the module
+ * its base in its last frames */
 typedef struct {
     uint64_t missed; /* one bit per poll, the latest is the lowest */
     uint8_t polls;
@@ -280,6 +286,7 @@ typedef struct {
 /* value: what the poll says about the module; only heard and missed count */
 void netatmo_answer_add(NetatmoAnswers* answers, uint8_t value);
 
+#define NETATMO_ANSWERS_MIN 10
 /* 0 to 100, at least 1 if any was missed; 0 also in the first minute, with too few polls */
 uint8_t netatmo_missed_percent(const NetatmoAnswers* answers);
 

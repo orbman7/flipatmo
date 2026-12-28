@@ -46,12 +46,20 @@ Signs in the list:
 - Small clock: the value is more than 15 minutes old (CO2: 20 minutes), also on the detail page.
 - Heartbeat line: a frame has just arrived. Envelope: a long one, such as a
   full reading.
-- Battery and wireless symbol: battery level and how well the module probably
-  hears its base station, as sent by the module. Warning sign: the base probably missed answers of the
-  module in the last polls (up to 64, about 7 minutes).
+- Battery and wireless symbol: battery level and how well the module hears its base station.
+- Warning sign: module and base did not always hear each other in the last 7 minutes or so.
 
-The detail page shows at the top the link to the base, the share of answers that the base missed, and the
-battery: 4.2 V is 0%, 6.0 V is 100%, and half of that for the outdoor module, which has two cells instead of
+Module and base each report how well they hear the other one, always labelled with the direction of the signal:
+
+- `B>M`, base to module: how well the **module hears the base**, in dB, or `none`.
+- `M>B`, module to base: how many of the last answers of the module the **base heard**, in %. It is known after ten
+  polls of the base, about a minute.
+- `B<>M`: problems in both directions.
+
+The detail page of a base shows `M>B` for each module (`yes` or `no` for the last poll if the Flipper does not
+receive the module), and the time between two polls. With more than 7 modules, `!` marks those with missed answers.
+
+The detail page of a module shows both directions at the top, and the battery: 4.2 V is 0%, 6.0 V is 100%, and half of that for the outdoor module, which has two cells instead of
 four. The value next to the dish at the bottom is the signal at the Flipper.
 
 Devices are grouped by station, and the station heard first is on top. In a group, the base comes first, then its
@@ -71,8 +79,8 @@ when it is empty. The temperature of the room counts as an indoor one in the ave
 ### Locate module
 
 The third screen of the list shows how well the Flipper receives each device: the longer
-the bar, the closer it probably is. The arrow marks the strongest signal of the last minute. Walk slowly, as
-a new position can take half a minute to show.
+the bar, the closer it probably is. The arrow marks the strongest signal. The bar is empty when
+nothing was heard from the device for 30 seconds. Walk slowly, as a new position can take half a minute to show.
 
 ### Name a device
 
@@ -141,9 +149,11 @@ day: `/ext/apps_data/netatmo_weather/2026-12-23.csv`. Each base station gets a r
 row, and is a multiple if the base is only heard now and then. The detail page of the base and the history
 report show it as well.
 
-`missed 02:12 of 94` in such a row means that the base did not hear module 02 in 12 of the 94 polls received since
-the last row; it is missing if there were none. `value 03:B0` is a value of unknown meaning that the base sent for
-module 03.
+After that come the counts since the last row, in both [directions](#usage), such as
+`M>B 02:12 of 94 B>M 02:3/80 03:0/85`: the base did not hear module 02 in 12 of 94 polls, and module 02 had not heard
+the base in 3 of 80 frames received from it (v1.3 only had `missed 02:12 of 94`). If a module missed a poll, an extra
+row is saved, with the same limits as for poll data below. `value 03:B0` is a value of unknown meaning that the base
+sent for module 03.
 
 Polls of heating bases can carry data for their modules, saved with `data` and the bytes at the end of the
 row, but only if they changed: the first five changes of each base, then at most one per minute for 5 minutes,
@@ -168,7 +178,8 @@ graph is the target, and a low graph below shows how far the valve is open.
 The **history report** (in Config) covers the last 366 days. It starts with an overview: the time span and the
 number of modules and blocked devices. Down goes to the modules, Right/Left to the pages of a module: its
 first and last record and strongest signal, each kind of value with the times of the
-highest and lowest one, and the CO2 calibration.
+highest and lowest one, the share of answers that the base (`M>B`) and the module (`B>M`) missed, and the CO2
+calibration. For a base, the share is that of all its modules. It needs rows of the base, so not *Hide bases*.
 
 ### CO2 calibration
 
