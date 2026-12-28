@@ -45,9 +45,12 @@ Signs in the list:
 - Small circle: a frame has just arrived. Radio symbol: a long one, such as a
   full reading.
 - Battery and wireless symbol: battery level and how well the module probably
-  hears its base station, as sent by the module. The detail page
-  shows the battery in percent and volts: 4.2 V is 0%, 6.0 V is 100%, and half of that for the
-  outdoor module, which has two cells instead of four.
+  hears its base station, as sent by the module. Warning sign: the base probably missed answers of the
+  module in the last polls (up to 64, about 7 minutes).
+
+The detail page shows at the top the link to the base, the share of answers that the base missed, and the
+battery: 4.2 V is 0%, 6.0 V is 100%, and half of that for the outdoor module, which has two cells instead of
+four. The value next to the dish at the bottom is the signal at the Flipper.
 
 Devices are grouped by station, and several stations can be in range. Devices not heard
 for 15 minutes move below the active ones. Frames with impossible values are ignored.

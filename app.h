@@ -132,6 +132,8 @@ typedef struct {
     NetatmoPollRows poll_rows;
     NetatmoPollCounts poll_counts; /* since the last row */
     NetatmoCycle cycle;
+    NetatmoAnswers answers; /* module: what its base says */
+    uint32_t last_answer;
     uint32_t frames;
 } Sensor;
 
@@ -346,6 +348,9 @@ bool nearest_is_clear(const App* app, const Sensor* nearest);
 bool co2_is_high(const App* app, const Sensor* sensor);
 void update_co2(App* app, Sensor* sensor);
 void update_all_co2(App* app);
+bool is_linked(const NetatmoReading* base, const NetatmoReading* data, uint8_t link);
+void note_answers(App* app, const NetatmoReading* base);
+uint8_t missed_percent(const Sensor* sensor);
 bool apply_frame(App* app, const RxFrame* frame);
 void co2_alarm(App* app, uint32_t id);
 void correct_kind(App* app, NetatmoReading* reading);
@@ -402,6 +407,7 @@ void draw_fitted(Canvas* canvas, uint8_t x, uint8_t y, uint8_t width, const char
 void draw_main(Canvas* canvas, void* context);
 /* Tom Thumb 4x6 for compact labels */
 extern const uint8_t u8g2_font_tom_thumb_4x6_tr[];
+extern const uint8_t water_drop[]; /* 7x9 */
 void draw_detail(Canvas* canvas, void* context);
 const char* wind_dir_cardinal(float deg);
 void draw_wind_rose(Canvas* canvas, int32_t cx, int32_t cy, int32_t r, int32_t deg);

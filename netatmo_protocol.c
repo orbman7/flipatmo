@@ -312,7 +312,21 @@ void netatmo_poll_count(NetatmoPollCounts* counts, const NetatmoReading* base) {
     }
 }
 
-/* " missed 02:12 03:1 of 94 value 04:B0", nothing if all modules were always heard */
+void netatmo_answer_add(NetatmoAnswers* answers, uint8_t value) {
+    if(value != NETATMO_POLL_MISSED && value != NETATMO_POLL_HEARD) return;
+    answers->missed = answers->missed << 1 | (value == NETATMO_POLL_MISSED);
+    if(answers->polls < 64) answers->polls++;
+}
+
+uint8_t netatmo_missed_percent(const NetatmoAnswers* answers) {
+    if(answers->polls < 10) return 0;
+    uint32_t missed = 0;
+    for(uint64_t bits = answers->missed; bits; bits &= bits - 1)
+        missed++;
+    return (uint8_t)((missed * 100 + answers->polls / 2) / answers->polls);
+}
+
+/* " missed 02:12 03:1 value 04:B0", nothing if all modules were always heard */
 static size_t poll_counts_text(const NetatmoPollCounts* counts, char* out, size_t size) {
     size_t used = 0;
     for(uint8_t i = 0; i < NETATMO_MODULE_MAX && used < size; ++i) {

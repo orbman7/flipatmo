@@ -180,6 +180,34 @@ static bool confirm_id(App* app, uint32_t id) {
     return false;
 }
 
+/* The base only sends the last byte of the IDs of its modules. */
+bool is_linked(const NetatmoReading* base, const NetatmoReading* data, uint8_t link) {
+    return data->kind != NetatmoKindBase && data->sync == base->sync &&
+           (data->id & 0xFF) == base->links[link].module;
+}
+
+/* Keep what a base says about its modules, also if bases are hidden. */
+void note_answers(App* app, const NetatmoReading* base) {
+    furi_mutex_acquire(app->mutex, FuriWaitForever);
+    uint32_t now = furi_get_tick();
+    for(uint8_t i = 0; i < app->sensor_count; ++i) {
+        Sensor* sensor = &app->sensors[i];
+        for(uint8_t link = 0; link < base->link_count; ++link) {
+            if(!is_linked(base, &sensor->data, link)) continue;
+            /* What was before a long break says nothing about now. */
+            if(!is_recent(sensor->last_answer)) sensor->answers = (NetatmoAnswers){0};
+            netatmo_answer_add(&sensor->answers, base->links[link].value);
+            sensor->last_answer = now;
+        }
+    }
+    furi_mutex_release(app->mutex);
+}
+
+/* How many of the last answers of a module its base missed, 0 if not known */
+uint8_t missed_percent(const Sensor* sensor) {
+    return is_recent(sensor->last_answer) ? netatmo_missed_percent(&sensor->answers) : 0;
+}
+
 bool apply_frame(App* app, const RxFrame* frame) {
     const NetatmoReading* in = &frame->reading;
     furi_mutex_acquire(app->mutex, FuriWaitForever);

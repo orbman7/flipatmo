@@ -45,12 +45,6 @@ static const Sensor* shown_sensor(App* app) {
     return can_show(app, sensor) ? sensor : NULL;
 }
 
-/* The base only sends the last byte of the IDs of its modules. */
-static bool is_linked(const NetatmoReading* base, const NetatmoReading* data, uint8_t link) {
-    return data->kind != NetatmoKindBase && data->sync == base->sync &&
-           (data->id & 0xFF) == base->links[link].module;
-}
-
 /* Whether a device is a module of this base station; without one, all devices pass. */
 static bool belongs_to(const NetatmoReading* base, const NetatmoReading* data) {
     if(!base) return true;
@@ -295,7 +289,7 @@ static void draw_co2(Canvas* canvas, const App* app, const Sensor* sensor) {
 }
 
 /* 7x9 water drop for the humidity; XBM: the leftmost pixel is in the lowest bit */
-static const uint8_t water_drop[] = {0x08, 0x08, 0x1c, 0x1c, 0x3e, 0x7f, 0x7d, 0x3a, 0x1c};
+const uint8_t water_drop[] = {0x08, 0x08, 0x1c, 0x1c, 0x3e, 0x7f, 0x7d, 0x3a, 0x1c};
 
 static void draw_humidity(Canvas* canvas, uint8_t x, uint8_t space, uint8_t percent) {
     char text[8];

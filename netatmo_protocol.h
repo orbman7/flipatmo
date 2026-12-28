@@ -223,6 +223,18 @@ typedef struct {
 
 void netatmo_poll_count(NetatmoPollCounts* counts, const NetatmoReading* base);
 
+/* Whether the base heard one module in the last polls, up to 64 (7 minutes) */
+typedef struct {
+    uint64_t missed; /* one bit per poll, the latest is the lowest */
+    uint8_t polls;
+} NetatmoAnswers;
+
+/* value: what the poll says about the module; only heard and missed count */
+void netatmo_answer_add(NetatmoAnswers* answers, uint8_t value);
+
+/* 0 to 100, at least 1 if any was missed; 0 also in the first minute, with too few polls */
+uint8_t netatmo_missed_percent(const NetatmoAnswers* answers);
+
 #define NETATMO_CSV_HEADER                                              \
     "time,id,type,temperature_c,humidity_pct,co2_ppm,co2_raw,wind_kmh," \
     "wind_dir_deg,battery_mv,link_db,rssi_dbm,raw\n"

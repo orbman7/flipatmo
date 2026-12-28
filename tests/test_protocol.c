@@ -265,6 +265,27 @@ static void test_long_polls(void) {
     assert(strstr(longest_row, " 11:254 of 255 value 02:B0 "));
     assert(strlen(strstr(longest_row, "data ")) == 6 + 50); /* not cut off */
 
+    /* Missed answers of a module in the last 64 polls */
+    NetatmoAnswers answers = {0};
+    for(uint8_t i = 0; i < 9; ++i)
+        netatmo_answer_add(&answers, NETATMO_POLL_MISSED);
+    assert(netatmo_missed_percent(&answers) == 0); /* too few */
+    netatmo_answer_add(&answers, 0xb0); /* unknown: does not count */
+    assert(answers.polls == 9);
+    netatmo_answer_add(&answers, NETATMO_POLL_HEARD);
+    assert(netatmo_missed_percent(&answers) == 90);
+    for(uint8_t i = 0; i < 54; ++i)
+        netatmo_answer_add(&answers, NETATMO_POLL_HEARD);
+    assert(answers.polls == 64 && netatmo_missed_percent(&answers) == 14);
+    for(uint8_t i = 0; i < 8; ++i)
+        netatmo_answer_add(&answers, NETATMO_POLL_HEARD);
+    assert(netatmo_missed_percent(&answers) == 2);
+    netatmo_answer_add(&answers, NETATMO_POLL_HEARD);
+    assert(netatmo_missed_percent(&answers) == 0);
+    for(uint8_t i = 0; i < 64; ++i)
+        netatmo_answer_add(&answers, NETATMO_POLL_MISSED);
+    assert(netatmo_missed_percent(&answers) == 100);
+
     /* something else: a low number that cannot be a module, or no module at all */
     static const uint8_t odd[] = {0x02, 0xaa, 0x03};
     assert(decode_base(odd, sizeof(odd), &r) && r.kind == NetatmoKindOther && !r.link_count);
