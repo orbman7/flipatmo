@@ -155,6 +155,54 @@ static void test_fahrenheit(void) {
     assert(strcmp(text, "0.0") == 0); /* not "-0.0" */
 }
 
+/* Decodes a frame of a base: these payload bytes behind the ID, with a new CRC */
+static bool decode_base(const uint8_t* payload, uint8_t size, NetatmoReading* r) {
+    uint8_t frame[NETATMO_FRAME_MAX] = {(uint8_t)(size + 4), 0x00, 0x12, 0x90, 0x7e};
+    memcpy(frame + 5, payload, size);
+    uint16_t crc = netatmo_crc16(frame, size + 5u);
+    frame[size + 5] = (uint8_t)(crc >> 8);
+    frame[size + 6] = (uint8_t)crc;
+    return netatmo_decode_frame(frame, size + 7u, r);
+}
+
+/* Polls of heating bases: many modules, and data behind the list */
+static void test_long_polls(void) {
+    NetatmoReading r;
+    char row[256];
+    static const uint8_t data[] = {0x1b, 0x00, 0x12, 0x90, 0x7e, 0x02, 0xaa, 0x03, 0x88, 0x04,
+                                   0xaa, 0x06, 0xaa, 0x25, 0x09, 0x01, 0x03, 0x1b, 0x02, 0x9e,
+                                   0x07, 0x09, 0x01, 0x04, 0x1b, 0x02, 0x9e, 0x07, 0x45, 0x0b};
+    assert(netatmo_decode_frame(data, sizeof(data), &r));
+    assert(r.kind == NetatmoKindBase && r.link_count == 4 && r.links[3].module == 6);
+    assert(netatmo_csv_row(&r, "t", 0, 10757, -90, row, sizeof(row)));
+    assert(!strcmp(
+        row,
+        "t,0012907E,Base,,,,,,,,,-90,02 03 04 06 cycle 10.757s data "
+        "250901031B029E070901041B029E07\n"));
+
+    uint8_t payload[NETATMO_LEN_MAX - 4];
+    for(uint8_t i = 0; i < NETATMO_LINKS_MAX; ++i) {
+        payload[2 * i] = (uint8_t)(i + 2);
+        payload[2 * i + 1] = 0xaa;
+    }
+    assert(decode_base(payload, 18, &r) && r.kind == NetatmoKindBase);
+    assert(r.link_count == 9 && !r.poll_data);
+    assert(decode_base(payload, 2 * NETATMO_LINKS_MAX, &r) && r.kind == NetatmoKindBase);
+    assert(r.link_count == NETATMO_LINKS_MAX && !r.poll_data);
+    /* the longest row */
+    memset(payload + 2 * NETATMO_LINKS_MAX, 0x25, sizeof(payload) - 2 * NETATMO_LINKS_MAX);
+    assert(decode_base(payload, sizeof(payload), &r) && r.kind == NetatmoKindBase);
+    assert(netatmo_csv_row(&r, "2026-12-28 12:00:00", 0, 10757, -100, row, sizeof(row)));
+    assert(!strcmp(row + strlen(row) - 5, "2525\n"));
+    assert(strlen(strstr(row, "data ")) == 6 + 2 * (sizeof(payload) - 2 * NETATMO_LINKS_MAX));
+
+    /* something else: a low number that cannot be a module, or no module at all */
+    static const uint8_t odd[] = {0x02, 0xaa, 0x03};
+    assert(decode_base(odd, sizeof(odd), &r) && r.kind == NetatmoKindOther && !r.link_count);
+    static const uint8_t none[] = {0x25, 0x09, 0x01};
+    assert(decode_base(none, sizeof(none), &r) && r.kind == NetatmoKindOther);
+}
+
 int main(void) {
     NetatmoReading r;
 
@@ -366,6 +414,7 @@ int main(void) {
     assert(!strcmp(row, "t,005A907E,Base,,,,,,,,,-61,02 03\n"));
     assert(netatmo_csv_row(&r, "t", 0, 6409, -61, row, sizeof(row)));
     assert(!strcmp(row, "t,005A907E,Base,,,,,,,,,-61,02 03 cycle 6.409s\n"));
+    test_long_polls();
 
     /* Cycle: known after three gaps, also with missed polls and a wrong start */
     NetatmoCycle cycle = {0};

@@ -101,6 +101,30 @@ static bool decode_temp_hum(const uint8_t* b, NetatmoReading* out) {
     return true;
 }
 
+/*
+ * A poll lists the modules, each with a value.  Heating bases sometimes add data
+ * for their modules, which starts with a block type (0x20 or 0x25 seen).  Module
+ * numbers are far lower: up to 0x0c seen.
+ */
+static bool decode_poll(const uint8_t* b, NetatmoReading* out) {
+    uint8_t len = b[0], pos = 5;
+    while(pos < len && b[pos] < 0x20 && out->link_count < NETATMO_LINKS_MAX) {
+        out->links[out->link_count].module = b[pos];
+        out->links[out->link_count].value = b[pos + 1];
+        out->link_count++;
+        pos += 2;
+    }
+    if(pos <= len) {
+        if(!out->link_count || b[pos] < 0x20) {
+            out->link_count = 0;
+            return false;
+        }
+        out->poll_data = pos;
+    }
+    out->kind = NetatmoKindBase;
+    return true;
+}
+
 static bool decode_wind(const uint8_t* b, NetatmoReading* out) {
     out->kind = NetatmoKindWind;
     out->battery_mv = (uint16_t)(b[7] | (b[8] << 8));
@@ -139,15 +163,7 @@ bool netatmo_decode_frame(const uint8_t* b, size_t size, NetatmoReading* out) {
      * base with a single module sends a 6-byte request, the same length as a
      * module status frame, so the length alone cannot tell them apart.
      */
-    if(b[1] == 0x00 && (len % 2) == 0 && len <= 4 + 2 * NETATMO_LINKS_MAX) {
-        out->kind = NetatmoKindBase;
-        for(uint8_t pos = 5; pos < len; pos += 2) {
-            out->links[out->link_count].module = b[pos];
-            out->links[out->link_count].value = b[pos + 1];
-            out->link_count++;
-        }
-        return true;
-    }
+    if(b[1] == 0x00 && decode_poll(b, out)) return true;
 
     if(len >= NETATMO_LEN_STATUS) {
         out->link_db = (int8_t)b[6];
@@ -268,7 +284,7 @@ bool netatmo_csv_row(
     size_t size) {
     char temp[12] = "", humidity[8] = "", ppm[8] = "", co2[12] = "";
     char wind[12] = "", wind_dir[8] = "", battery[8] = "", link[8] = "";
-    char raw[NETATMO_FRAME_MAX * 2 + 1] = "";
+    char raw[NETATMO_FRAME_MAX * 2 + 24] = ""; /* the most: a poll with cycle and data */
     uint8_t fields = reading->fields;
 
     if(fields & NetatmoFieldTemp) {
@@ -315,6 +331,14 @@ bool netatmo_csv_row(
                 used ? " " : "",
                 (unsigned long)(cycle_ms / 1000),
                 (unsigned long)(cycle_ms % 1000));
+        }
+        if(reading->poll_data) {
+            size_t used = strlen(raw);
+            used += snprintf(&raw[used], sizeof(raw) - used, " data ");
+            for(uint8_t i = reading->poll_data; i <= reading->raw[0] && used + 3 <= sizeof(raw);
+                ++i, used += 2) {
+                snprintf(&raw[used], 3, "%02X", reading->raw[i]);
+            }
         }
     }
 

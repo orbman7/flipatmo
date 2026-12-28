@@ -509,7 +509,8 @@ void csv_append(App* app, const RxFrame* frame) {
     const NetatmoReading* reading = &frame->reading;
     uint32_t cycle_ms = 0;
     if(reading->kind == NetatmoKindBase) {
-        if(!base_row_due(app, reading->id, &cycle_ms)) return;
+        /* Polls with data are rare and always saved. */
+        if(!base_row_due(app, reading->id, &cycle_ms) && !reading->poll_data) return;
     } else if(!(reading->fields & NetatmoFieldBattery) && reading->kind != NetatmoKindOther) {
         return;
     }

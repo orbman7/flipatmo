@@ -120,7 +120,8 @@ usual one is heard again, except for *Details*. Without any the screensaver ends
 While the app is open, it saves full readings to the SD card, one CSV file per
 day: `/ext/apps_data/netatmo_weather/2026-12-23.csv`. Each base station gets a row every
 10 minutes, with the numbers of its modules and the time between its polls in the last column, such as
-`02 03 04 cycle 6.409s` (heating systems: about 10.76 s). The time is missing in the first row, and is a multiple
+`02 03 04 cycle 6.409s` (heating systems: about 10.76 s). Polls of heating bases
+that carry data for their modules are always saved, with `data` and the bytes at the end. The time is missing in the first row, and is a multiple
 if the base is only heard now and then. The detail page of the base and the history report show it as well. If the file is in use, for
 example while you copy it over USB, up to 32 readings wait and are saved later.
 

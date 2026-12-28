@@ -684,6 +684,10 @@ void draw_detail(Canvas* canvas, void* context) {
         canvas_draw_str(canvas, 2, 22, line);
         for(uint8_t i = 0; i < data->link_count; ++i) {
             snprintf(line, sizeof(line), "%02X", data->links[i].module);
+            if(data->link_count > 7) { /* two rows, without the values */
+                canvas_draw_str(canvas, 2 + i % 8 * 16, i < 8 ? 32 : 42, line);
+                continue;
+            }
             canvas_draw_str(canvas, 2 + i * 18, 32, line);
             snprintf(line, sizeof(line), "%02X", data->links[i].value);
             canvas_draw_str(canvas, 2 + i * 18, 42, line);

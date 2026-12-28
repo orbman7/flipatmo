@@ -28,7 +28,7 @@
 #define NETATMO_LEN_CO2_EXT  0x29 /* same, plus a second channel; very rare */
 #define NETATMO_LEN_WIND     0x31
 
-#define NETATMO_LINKS_MAX 6
+#define NETATMO_LINKS_MAX 16
 
 /* "Signal seen by the peer" value meaning "nothing heard" (0x88). */
 #define NETATMO_NO_SIGNAL (-120)
@@ -78,6 +78,7 @@ typedef struct {
 
     NetatmoLink links[NETATMO_LINKS_MAX];
     uint8_t link_count;
+    uint8_t poll_data; /* where a poll has data after the modules in raw, 0 if none */
 
     uint8_t raw[NETATMO_FRAME_MAX]; /* LEN, payload, CRC */
     uint8_t raw_size;
