@@ -1,5 +1,6 @@
 Unreleased:
 
+- The rows of base stations show how often the base did not hear a module, such as `missed 02:12 of 94`.
 - Polls of heating bases with more than 6 modules, or with data for the modules, are recognised instead of being saved as unknown. The data goes to the CSV file when it changes, less often after the first five changes.
 - The rows of base stations in the CSV file show the time between two polls, which tells weather stations (6.41 s) from heating systems (10.76 s). It is also on the detail page of a base station and in the history report.
 - The detail page shows the voltage of the battery as well, and the number of frames at the bottom right.

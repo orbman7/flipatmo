@@ -130,6 +130,7 @@ typedef struct {
     uint32_t last_row; /* base station: last CSV row, 0 = none */
     bool cycle_saved; /* its rows have the cycle */
     NetatmoPollRows poll_rows;
+    NetatmoPollCounts poll_counts; /* since the last row */
     NetatmoCycle cycle;
     uint32_t frames;
 } Sensor;
@@ -351,7 +352,7 @@ void correct_kind(App* app, NetatmoReading* reading);
 void clear_sensors(App* app);
 void remove_device(App* app, uint32_t id);
 void arrange_sensors(App* app);
-bool base_row_due(App* app, NetatmoReading* base, uint32_t* cycle_ms);
+bool base_row_due(App* app, NetatmoReading* base, uint32_t* cycle_ms, NetatmoPollCounts* counts);
 void select_previous(App* app);
 void select_next(App* app);
 void cycle_list_reading(App* app);

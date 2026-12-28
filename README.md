@@ -124,6 +124,10 @@ day: `/ext/apps_data/netatmo_weather/2026-12-23.csv`. Each base station gets a r
 row, and is a multiple if the base is only heard now and then. The detail page of the base and the history
 report show it as well.
 
+`missed 02:12 of 94` in such a row means that the base did not hear module 02 in 12 of the 94 polls received since
+the last row; it is missing if there were none. `value 03:B0` is a value of unknown meaning that the base sent for
+module 03.
+
 Polls of heating bases can carry data for their modules, saved with `data` and the bytes at the end of the
 row, but only if they changed: the first five changes of each base, then at most one per minute for 5 minutes,
 then one every 5 minutes.

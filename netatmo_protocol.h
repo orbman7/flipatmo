@@ -28,10 +28,15 @@
 #define NETATMO_LEN_CO2_EXT  0x29 /* same, plus a second channel; very rare */
 #define NETATMO_LEN_WIND     0x31
 
-#define NETATMO_LINKS_MAX 16
+#define NETATMO_LINKS_MAX  16
+#define NETATMO_MODULE_MAX 0x20 /* module numbers in a poll are lower */
 
 /* "Signal seen by the peer" value meaning "nothing heard" (0x88). */
 #define NETATMO_NO_SIGNAL (-120)
+
+/* Values in a poll: the base heard the module, or not */
+#define NETATMO_POLL_HEARD  0xaa
+#define NETATMO_POLL_MISSED 0x88
 
 typedef enum {
     NetatmoKindModule = 0, /* module status frame only, type not known yet */
@@ -209,6 +214,15 @@ uint32_t netatmo_poll_hash(const NetatmoReading* base);
 /* True if a poll with this data is to be saved, which is then taken as done. */
 bool netatmo_poll_row_due(NetatmoPollRows* rows, uint32_t data, uint32_t time);
 
+/* What a base says about its modules in several polls, by module number */
+typedef struct {
+    uint8_t polls; /* counting stops at 255 */
+    uint8_t missed[NETATMO_MODULE_MAX];
+    uint8_t other[NETATMO_MODULE_MAX]; /* last value of unknown meaning, 0 if none */
+} NetatmoPollCounts;
+
+void netatmo_poll_count(NetatmoPollCounts* counts, const NetatmoReading* base);
+
 #define NETATMO_CSV_HEADER                                              \
     "time,id,type,temperature_c,humidity_pct,co2_ppm,co2_raw,wind_kmh," \
     "wind_dir_deg,battery_mv,link_db,rssi_dbm,raw\n"
@@ -224,6 +238,7 @@ bool netatmo_csv_row(
     const char* time,
     uint16_t co2_ppm,
     uint32_t cycle_ms,
+    const NetatmoPollCounts* counts, /* only for a base, or NULL */
     int rssi,
     char* out,
     size_t size);

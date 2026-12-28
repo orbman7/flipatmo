@@ -108,14 +108,14 @@ static bool decode_temp_hum(const uint8_t* b, NetatmoReading* out) {
  */
 static bool decode_poll(const uint8_t* b, NetatmoReading* out) {
     uint8_t len = b[0], pos = 5;
-    while(pos < len && b[pos] < 0x20 && out->link_count < NETATMO_LINKS_MAX) {
+    while(pos < len && b[pos] < NETATMO_MODULE_MAX && out->link_count < NETATMO_LINKS_MAX) {
         out->links[out->link_count].module = b[pos];
         out->links[out->link_count].value = b[pos + 1];
         out->link_count++;
         pos += 2;
     }
     if(pos <= len) {
-        if(!out->link_count || b[pos] < 0x20) {
+        if(!out->link_count || b[pos] < NETATMO_MODULE_MAX) {
             out->link_count = 0;
             return false;
         }
@@ -299,17 +299,50 @@ bool netatmo_poll_row_due(NetatmoPollRows* rows, uint32_t data, uint32_t time) {
     return true;
 }
 
+void netatmo_poll_count(NetatmoPollCounts* counts, const NetatmoReading* base) {
+    if(counts->polls == UINT8_MAX) return;
+    counts->polls++;
+    for(uint8_t i = 0; i < base->link_count; ++i) {
+        uint8_t module = base->links[i].module, value = base->links[i].value;
+        if(value == NETATMO_POLL_MISSED) {
+            counts->missed[module]++;
+        } else if(value != NETATMO_POLL_HEARD) {
+            counts->other[module] = value;
+        }
+    }
+}
+
+/* " missed 02:12 03:1 of 94 value 04:B0", nothing if all modules were always heard */
+static size_t poll_counts_text(const NetatmoPollCounts* counts, char* out, size_t size) {
+    size_t used = 0;
+    for(uint8_t i = 0; i < NETATMO_MODULE_MAX && used < size; ++i) {
+        if(!counts->missed[i]) continue;
+        used += snprintf(
+            out + used, size - used, "%s%02X:%u", used ? " " : " missed ", i, counts->missed[i]);
+    }
+    if(used && used < size) used += snprintf(out + used, size - used, " of %u", counts->polls);
+    bool first = true;
+    for(uint8_t i = 0; i < NETATMO_MODULE_MAX && used < size; ++i) {
+        if(!counts->other[i]) continue;
+        used += snprintf(
+            out + used, size - used, "%s%02X:%02X", first ? " value " : " ", i, counts->other[i]);
+        first = false;
+    }
+    return used < size ? used : size - 1;
+}
+
 bool netatmo_csv_row(
     const NetatmoReading* reading,
     const char* time,
     uint16_t co2_ppm,
     uint32_t cycle_ms,
+    const NetatmoPollCounts* counts,
     int rssi,
     char* out,
     size_t size) {
     char temp[12] = "", humidity[8] = "", ppm[8] = "", co2[12] = "";
     char wind[12] = "", wind_dir[8] = "", battery[8] = "", link[8] = "";
-    char raw[NETATMO_FRAME_MAX * 2 + 24] = ""; /* the most: a poll with cycle and data */
+    char raw[352] = ""; /* the most: a poll with all that can be added */
     uint8_t fields = reading->fields;
 
     if(fields & NetatmoFieldTemp) {
@@ -356,6 +389,10 @@ bool netatmo_csv_row(
                 used ? " " : "",
                 (unsigned long)(cycle_ms / 1000),
                 (unsigned long)(cycle_ms % 1000));
+        }
+        if(counts) {
+            size_t used = strlen(raw);
+            poll_counts_text(counts, &raw[used], sizeof(raw) - used);
         }
         if(reading->poll_data) {
             size_t used = strlen(raw);

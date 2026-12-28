@@ -177,10 +177,14 @@ What modules do while the base is off was not tested.
 LEN | 00 station 90 7E | number, value | number, value | ... | CRC
 ```
 
-One pair for each paired module. The value is `AA` nearly always. For the outdoor module it was `88` in
-33 of 378 polls, often several times in a short while. `88` probably means "not heard", as in
-byte 6 below. [L] rtl_433's sample has `B0` and `B1`, so it could be a level in dB (`AA` = -86,
-`B0` = -80). [G] Against it: `AA` stayed the same for three modules at different distances.
+One pair for each paired module. In the 378 polls recorded here only two values came:
+
+- `AA`: the base heard the module. [L] It is not a level: it stayed the same for modules whose own link was
+  between -66 and -104 dB.
+- `88`: the base did not hear it, as in byte 6 below. [L] Only the outdoor module had it, 33 times. 27 of them came
+  within 6 minutes, when the link of that module fell from about -88 to -97 dB; in the same minutes it often missed the
+  poll as well.
+- rtl_433's sample has `B0` and `B1`: unknown, perhaps a level in older versions. [G]
 
 ### Status and data of modules
 
@@ -379,7 +383,7 @@ rtl_433 -f 868.95M -s 1024k -R 0 -X 'n=netatmo,m=FSK_PCM,s=10,l=10,r=800,preambl
 | Valve and thermostat values | frames of a known device while its target changes and while it heats |
 | Number sent to all valves (`15`) | recording for a day, with the weather and the settings of the system |
 | Byte 5 (`7D` or `00`), bytes 9-16, 18-21 | frames of other models and firmware versions |
-| Value in the poll (`AA`) | moving a module far away and back while recording |
+| Poll values `B0`, `B1` | polls of other base versions |
 | Constants of indoor modules | more modules, with their serial numbers and CO2 offsets |
 | Origin of sync word and station byte | both for more stations, with their MAC addresses |
 | Pairing: frames, and the frequency in Europe | wide recording while adding a module |

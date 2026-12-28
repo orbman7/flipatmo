@@ -243,7 +243,10 @@ bool apply_frame(App* app, const RxFrame* frame) {
             (NetatmoCo2Sample){.time = sensor->last_seen, .raw = in->co2_raw};
         sensor->co2_next = (sensor->co2_next + 1) % CO2_SAMPLES;
     }
-    if(in->kind == NetatmoKindBase) netatmo_cycle_add(&sensor->cycle, frame->tick);
+    if(in->kind == NetatmoKindBase) {
+        netatmo_cycle_add(&sensor->cycle, frame->tick);
+        netatmo_poll_count(&sensor->poll_counts, in);
+    }
     sensor->frames++;
     app->frames_total++;
 
@@ -254,8 +257,8 @@ bool apply_frame(App* app, const RxFrame* frame) {
 
 /* True every 10 minutes for a base station that is in the list, so not for noise, and once
  * more when its cycle is known.  Changed data in a poll has its own rule; data that was
- * saved already is taken out of the poll. */
-bool base_row_due(App* app, NetatmoReading* base, uint32_t* cycle_ms) {
+ * saved already is taken out of the poll.  The counts since the last row start again. */
+bool base_row_due(App* app, NetatmoReading* base, uint32_t* cycle_ms, NetatmoPollCounts* counts) {
     bool due = false;
     uint32_t now = furi_get_tick();
     uint32_t data = netatmo_poll_hash(base);
@@ -283,6 +286,8 @@ bool base_row_due(App* app, NetatmoReading* base, uint32_t* cycle_ms) {
     if(due && sensor) {
         sensor->last_row = now ? now : 1;
         if(*cycle_ms) sensor->cycle_saved = true;
+        *counts = sensor->poll_counts;
+        memset(&sensor->poll_counts, 0, sizeof(sensor->poll_counts));
     }
     furi_mutex_release(app->mutex);
     return due;

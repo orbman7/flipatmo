@@ -508,8 +508,9 @@ void csv_stop(App* app) {
 void csv_append(App* app, RxFrame* frame) {
     NetatmoReading* reading = &frame->reading;
     uint32_t cycle_ms = 0;
+    NetatmoPollCounts counts = {0};
     if(reading->kind == NetatmoKindBase) {
-        if(!base_row_due(app, reading, &cycle_ms)) return;
+        if(!base_row_due(app, reading, &cycle_ms, &counts)) return;
     } else if(!(reading->fields & NetatmoFieldBattery) && reading->kind != NetatmoKindOther) {
         return;
     }
@@ -531,8 +532,9 @@ void csv_append(App* app, RxFrame* frame) {
     uint16_t ppm = 0;
     const NetatmoCo2Cal* cal = calibration_find(app, reading->id);
     if(cal && (reading->fields & NetatmoFieldCo2)) ppm = netatmo_co2_ppm(cal, reading->co2_raw);
-    char line[256];
-    if(!netatmo_csv_row(reading, time, ppm, cycle_ms, frame->rssi, line, sizeof(line))) return;
+    char line[448];
+    if(!netatmo_csv_row(reading, time, ppm, cycle_ms, &counts, frame->rssi, line, sizeof(line)))
+        return;
     row.line = strdup(line);
 
     furi_mutex_acquire(app->mutex, FuriWaitForever);

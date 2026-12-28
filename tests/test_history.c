@@ -104,7 +104,7 @@ int main(int argc, char** argv) {
         .battery_mv = 5300,
         .fields = NetatmoFieldTemp | NetatmoFieldHumidity | NetatmoFieldBattery};
     char row[256];
-    assert(netatmo_csv_row(&reading, "2028-02-29 12:00:00", 0, 0, -70, row, sizeof(row)));
+    assert(netatmo_csv_row(&reading, "2028-02-29 12:00:00", 0, 0, NULL, -70, row, sizeof(row)));
     assert(netatmo_record_parse(row, &r) && r.kind == NetatmoKindOutdoor && r.metrics == 5);
     assert(r.value[NetatmoMetricTemp] == -123 && r.value[NetatmoMetricHumidity] == 1000);
     assert(netatmo_record_parse("2028-02-29 12:00:00,0012347E,Base,,,,,,,,,-61,02 03", &r));
@@ -124,8 +124,8 @@ int main(int argc, char** argv) {
     /* also as written by the app */
     NetatmoReading base = {.id = 0x0012347E, .kind = NetatmoKindBase, .link_count = 1};
     char base_row[256];
-    assert(
-        netatmo_csv_row(&base, "2028-02-29 12:00:00", 0, 10060, -61, base_row, sizeof(base_row)));
+    assert(netatmo_csv_row(
+        &base, "2028-02-29 12:00:00", 0, 10060, NULL, -61, base_row, sizeof(base_row)));
     assert(netatmo_record_parse(base_row, &r) && r.cycle_ms == 10060);
 
     const char* bad[] = {

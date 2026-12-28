@@ -174,7 +174,7 @@ static void test_long_polls(void) {
                                    0x07, 0x09, 0x01, 0x04, 0x1b, 0x02, 0x9e, 0x07, 0x45, 0x0b};
     assert(netatmo_decode_frame(data, sizeof(data), &r));
     assert(r.kind == NetatmoKindBase && r.link_count == 4 && r.links[3].module == 6);
-    assert(netatmo_csv_row(&r, "t", 0, 10757, -90, row, sizeof(row)));
+    assert(netatmo_csv_row(&r, "t", 0, 10757, NULL, -90, row, sizeof(row)));
     assert(!strcmp(
         row,
         "t,0012907E,Base,,,,,,,,,-90,02 03 04 06 cycle 10.757s data "
@@ -192,7 +192,7 @@ static void test_long_polls(void) {
     /* the longest row */
     memset(payload + 2 * NETATMO_LINKS_MAX, 0x25, sizeof(payload) - 2 * NETATMO_LINKS_MAX);
     assert(decode_base(payload, sizeof(payload), &r) && r.kind == NetatmoKindBase);
-    assert(netatmo_csv_row(&r, "2026-12-28 12:00:00", 0, 10757, -100, row, sizeof(row)));
+    assert(netatmo_csv_row(&r, "2026-12-28 12:00:00", 0, 10757, NULL, -100, row, sizeof(row)));
     assert(!strcmp(row + strlen(row) - 5, "2525\n"));
     assert(strlen(strstr(row, "data ")) == 6 + 2 * (sizeof(payload) - 2 * NETATMO_LINKS_MAX));
 
@@ -231,6 +231,39 @@ static void test_long_polls(void) {
     same[7] = 0x03;
     assert(decode_base(same, sizeof(same), &r) && netatmo_poll_hash(&r) != hash);
     assert(decode_base(same, 4, &r) && !netatmo_poll_hash(&r));
+
+    /* Modules that the base missed, and values of unknown meaning */
+    NetatmoPollCounts counts = {0};
+    uint8_t values[] = {0x02, 0xaa, 0x03, 0xaa, 0x04, 0xaa};
+    for(uint8_t i = 0; i < 94; ++i) {
+        values[1] = i < 12 ? 0x88 : 0xaa;
+        values[5] = i == 50 ? 0x88 : 0xaa;
+        assert(decode_base(values, sizeof(values), &r));
+        netatmo_poll_count(&counts, &r);
+    }
+    assert(netatmo_csv_row(&r, "t", 0, 6409, &counts, -90, row, sizeof(row)));
+    assert(!strcmp(
+        row, "t,0012907E,Base,,,,,,,,,-90,02 03 04 cycle 6.409s missed 02:12 04:1 of 94\n"));
+    memset(&counts, 0, sizeof(counts));
+    values[3] = 0xb1;
+    assert(decode_base(values, sizeof(values), &r));
+    netatmo_poll_count(&counts, &r);
+    assert(netatmo_csv_row(&r, "t", 0, 0, &counts, -90, row, sizeof(row)));
+    assert(!strcmp(row, "t,0012907E,Base,,,,,,,,,-90,02 03 04 value 03:B1\n"));
+    /* the most there can be: all modules missed and with other values, and data */
+    char longest_row[448];
+    memset(&counts, 0, sizeof(counts));
+    assert(decode_base(payload, sizeof(payload), &r));
+    for(uint32_t i = 0; i < 300; ++i) {
+        for(uint8_t j = 0; j < r.link_count; ++j)
+            r.links[j].value = i == 200 ? 0xb0 : 0x88;
+        netatmo_poll_count(&counts, &r);
+    }
+    assert(counts.polls == 255 && counts.missed[2] == 254);
+    assert(netatmo_csv_row(
+        &r, "2026-12-28 12:00:00", 0, 4294967295u, &counts, -100, longest_row, sizeof(longest_row)));
+    assert(strstr(longest_row, " 11:254 of 255 value 02:B0 "));
+    assert(strlen(strstr(longest_row, "data ")) == 6 + 50); /* not cut off */
 
     /* something else: a low number that cannot be a module, or no module at all */
     static const uint8_t odd[] = {0x02, 0xaa, 0x03};
@@ -306,7 +339,7 @@ int main(void) {
     assert(r.kind == NetatmoKindIndoor && !(r.fields & NetatmoFieldCo2));
     assert(fabsf(r.temp_c - 19.0f) < 0.01f && r.humidity == 53 && r.battery_mv == 5087);
     char line[256];
-    assert(netatmo_csv_row(&r, "t", 0, 0, -90, line, sizeof(line)));
+    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, line, sizeof(line)));
     assert(!strcmp(line, "t,01123404,Indoor,19.0,53,,,,,5087,-70,-90,111B1C1D1E1F2021222324\n"));
     /* Another block there: not a known frame. */
     constants[26] = 0x12;
@@ -399,7 +432,7 @@ int main(void) {
     /* CSV lines: always 13 columns, empty where the frame has no value. */
     char row[256];
     assert(netatmo_decode_frame(co2, sizeof(co2), &r));
-    assert(netatmo_csv_row(&r, "2026-12-23 17:45:02", 785, 0, -84, row, sizeof(row)));
+    assert(netatmo_csv_row(&r, "2026-12-23 17:45:02", 785, 0, NULL, -84, row, sizeof(row)));
     assert(
         !strcmp(row, "2026-12-23 17:45:02,01123404,Indoor,19.0,53,785,146241,,,5087,-70,-84,\n"));
     assert(netatmo_csv_date("2026-12-24.csv") == 20261224);
@@ -439,16 +472,16 @@ int main(void) {
     for(size_t i = 0; i < sizeof(other) / sizeof(other[0]); ++i)
         assert(netatmo_csv_date(other[i]) == 0);
     assert(netatmo_decode_frame(cold, sizeof(cold), &r));
-    assert(netatmo_csv_row(&r, "t", 0, 0, -90, row, sizeof(row)));
+    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, sizeof(row)));
     assert(!strcmp(row, "t,015A9102,Outdoor,-5.3,88,,,,,3415,-83,-90,\n"));
     assert(netatmo_decode_frame(wind, sizeof(wind), &r));
-    assert(netatmo_csv_row(&r, "t", 0, 0, -90, row, sizeof(row)));
+    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, sizeof(row)));
     assert(!strcmp(row, "t,015A9103,Wind,,,,,3.2,236,6166,-65,-90,\n"));
-    assert(!netatmo_csv_row(&r, "t", 0, 0, -90, row, 20));
+    assert(!netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, 20));
     assert(netatmo_decode_frame(base, sizeof(base), &r));
-    assert(netatmo_csv_row(&r, "t", 0, 0, -61, row, sizeof(row)));
+    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -61, row, sizeof(row)));
     assert(!strcmp(row, "t,005A907E,Base,,,,,,,,,-61,02 03\n"));
-    assert(netatmo_csv_row(&r, "t", 0, 6409, -61, row, sizeof(row)));
+    assert(netatmo_csv_row(&r, "t", 0, 6409, NULL, -61, row, sizeof(row)));
     assert(!strcmp(row, "t,005A907E,Base,,,,,,,,,-61,02 03 cycle 6.409s\n"));
     test_long_polls();
 
@@ -475,7 +508,7 @@ int main(void) {
     longest[NETATMO_LEN_MAX + 1] = (uint8_t)(crc >> 8);
     longest[NETATMO_LEN_MAX + 2] = (uint8_t)crc;
     assert(netatmo_decode_frame(longest, sizeof(longest), &r) && r.kind == NetatmoKindOther);
-    assert(netatmo_csv_row(&r, "2026-12-23 17:45:02", 0, 0, -100, row, sizeof(row)));
+    assert(netatmo_csv_row(&r, "2026-12-23 17:45:02", 0, 0, NULL, -100, row, sizeof(row)));
     assert(strstr(row, ",,,,,,,,,-100,3D01") && strlen(row) > 150);
 
     /* A zero bit lost in either long run is put back. */
