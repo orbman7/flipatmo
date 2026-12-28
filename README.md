@@ -12,7 +12,8 @@ transmits.
 - Helps to **locate a module**, and to find out which one has a bad link to its base station.
 - Warns about a **high CO2 level** on the screen and with a beep.
 
-The radio protocol, as far as it is known, is documented in [docs/protocol.md](docs/protocol.md).
+The radio protocol is described in [docs/protocol.md](docs/protocol.md). That document was created
+as part of this project and is still a work in progress.
 
 | Device | Shown |
 | --- | --- |
@@ -188,7 +189,7 @@ those of Netatmo.
 ## Protocol
 
 2-FSK at about 100 kbit/s, no encryption. Each module answers the polls of its base and adds its
-readings every few minutes. [docs/protocol.md](docs/protocol.md) has all that is known: frames,
+readings every few minutes. [docs/protocol.md](docs/protocol.md) covers what is known so far: frames,
 timing, heating devices, open questions and test frames.
 
 ## Receiver design

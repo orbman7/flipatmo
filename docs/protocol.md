@@ -4,6 +4,9 @@ What is known about the sub-GHz radio link between Netatmo base stations and the
 for anyone who wants to write a receiver or to investigate further. It is unofficial, and
 there is no public documentation by Netatmo.
 
+This document was created as part of the [Netatmo Weather app for Flipper Zero](../README.md) and is
+still a **work in progress**: parts may be incomplete or turn out to be wrong.
+
 Each statement has a mark for how sure it is:
 
 - **[C]** certain: measured or decoded many times, or compared with Netatmo's own values
