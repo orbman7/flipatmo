@@ -1,4 +1,4 @@
-Unreleased:
+v1.4:
 
 - Trends for base stations: missed answers of each module, and heat demand of heating systems.
 - Clearer screensavers for modules, base stations and *Module status*; ø marks an average.
