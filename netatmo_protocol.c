@@ -410,6 +410,10 @@ NetatmoSystem netatmo_cycle_system(uint32_t cycle_ms) {
     return NetatmoSystemUnknown;
 }
 
+bool netatmo_poll_repeat_due(const NetatmoPollRows* rows, uint32_t time) {
+    return time - rows->last >= 5 * 60 * 1000;
+}
+
 /* FNV-1a */
 static uint32_t hash_add(uint32_t hash, int32_t value) {
     for(uint8_t i = 0; i < 4; ++i, value >>= 8)
@@ -433,8 +437,8 @@ bool netatmo_heating_row_due(NetatmoPollRows* rows, const NetatmoReading* readin
             hash = hash_add(hash, reading->raw[i]);
     }
     /* Now and then a row is saved without a change, so that averages of the rows make sense. */
-    bool steady = time - rows->last >= 5 * 60 * 1000;
-    if(rows->count < NETATMO_POLL_ROWS || steady) rows->data = ~hash; /* counts as a change */
+    bool repeat = netatmo_poll_repeat_due(rows, time);
+    if(rows->count < NETATMO_POLL_ROWS || repeat) rows->data = ~hash; /* counts as a change */
     return netatmo_poll_row_due(rows, hash, time);
 }
 

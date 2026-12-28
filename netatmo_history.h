@@ -18,6 +18,8 @@ typedef enum {
     NetatmoMetricCount,
 } NetatmoMetric;
 
+#define NETATMO_DEMAND_UNKNOWN 255
+
 typedef struct {
     uint32_t time; /* seconds since 2000-01-01 on the Flipper's clock */
     uint32_t id;
@@ -26,6 +28,7 @@ typedef struct {
     int32_t value[NetatmoMetricCount];
     uint32_t co2_raw; /* 0 = none */
     int16_t rssi; /* dBm at the Flipper, 0 = unknown */
+    uint8_t demand; /* of a valve for heat, %, or NETATMO_DEMAND_UNKNOWN */
     uint32_t cycle_ms; /* base station: time between its polls, 0 = unknown */
     const char* links; /* base station: last column of the parsed line, or NULL */
 } NetatmoRecord;
@@ -145,15 +148,66 @@ typedef struct {
     uint16_t count[NETATMO_TREND_COLUMNS];
 } NetatmoTrendMetric;
 
+/* What a module of a base station missed, both directions together: polls that it did not
+ * hear, and its answers that the base did not hear */
+typedef struct {
+    uint8_t number; /* last byte of its ID */
+    NetatmoShare all;
+    NetatmoShare before; /* the last half hour before the period */
+    uint32_t before_time;
+    /* Small, as the app has little memory left; both are halved if they do not fit. */
+    uint8_t missed[NETATMO_TREND_COLUMNS];
+    uint8_t total[NETATMO_TREND_COLUMNS];
+} NetatmoTrendLink;
+
+/* Average demand for heat of all valves of a base.  A valve keeps its last value until its next
+ * row, for up to 15 minutes.  Worked out on the way, in order of time. */
+typedef struct {
+    uint8_t columns[NETATMO_TREND_COLUMNS]; /* %, or NETATMO_DEMAND_UNKNOWN */
+    uint8_t demand[NETATMO_MODULE_MAX]; /* of each valve */
+    uint32_t heard[NETATMO_MODULE_MAX]; /* when, 0 = never */
+    uint32_t time; /* done up to here, 0 = nothing yet */
+    uint32_t sum; /* of the current column */
+    uint32_t seconds;
+} NetatmoTrendHeat;
+
 typedef struct {
     uint32_t id;
     uint32_t start; /* covers start <= time < start + span */
     uint32_t span; /* seconds */
-    NetatmoTrendMetric metrics[NetatmoMetricCount];
+    uint8_t link_count; /* only a base station has links, and then no metrics */
+    union {
+        NetatmoTrendMetric metrics[NetatmoMetricCount];
+        struct {
+            NetatmoTrendLink links[NETATMO_LINKS_MAX]; /* by number */
+            NetatmoTrendHeat heat;
+        };
+    };
 } NetatmoTrend;
 
 void netatmo_trend_init(NetatmoTrend* trend, uint32_t id, uint32_t start, uint32_t span);
 void netatmo_trend_add(NetatmoTrend* trend, const NetatmoRecord* record);
+/* A share of only a few answers says little, e.g. 1 of 1 missed: columns with less than this
+ * are joined with the next ones. */
+#define NETATMO_TREND_ANSWERS_MIN 50
+/* For a base station.  Call after the records of the period.  Only the last 15 minutes before
+ * it can be added first, for the demand at its start; earlier ones after this.  Removes
+ * modules with too little data. */
+void netatmo_trend_join(NetatmoTrend* trend);
+bool netatmo_trend_is_base(const NetatmoTrend* trend);
+/* Average demand for heat over the period and the last known value, in %.  False if no valve
+ * was heard, or not for a base. */
+bool netatmo_trend_heat(const NetatmoTrend* trend, uint8_t* average, uint8_t* last);
+/* In tenths of a percent, 0 if the total is */
+int32_t netatmo_share_tenths(uint32_t missed, uint32_t total);
+/* The highest share in a column */
+int32_t netatmo_trend_link_max(const NetatmoTrendLink* link);
+/* As netatmo_trend_edge(), for a module of a base station */
+bool netatmo_trend_link_edge(
+    const NetatmoTrend* trend,
+    const NetatmoTrendLink* link,
+    int32_t* value,
+    bool* gap);
 /* Average of one column.  False if it is empty. */
 bool netatmo_trend_column(const NetatmoTrendMetric* metric, uint8_t column, int32_t* value);
 /* The target of a valve in a column.  It stays until the next saved change, so other than

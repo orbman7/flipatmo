@@ -323,6 +323,8 @@ static void test_long_polls(void) {
     assert(netatmo_poll_row_due(&rows, 9, 66000));
     assert(!netatmo_poll_row_due(&rows, 9, 900000));
 
+    assert(!netatmo_poll_repeat_due(&rows, 365999) && netatmo_poll_repeat_due(&rows, 366000));
+
     /* The same data with another list of modules is not a change. */
     uint8_t same[] = {0x02, 0xaa, 0x03, 0x88, 0x25, 0x09, 0x01, 0x02};
     assert(decode_base(same, sizeof(same), &r));

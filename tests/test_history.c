@@ -438,6 +438,74 @@ int main(int argc, char** argv) {
     netatmo_trend_add(&trend, &r);
     assert(!netatmo_trend_edge(&trend, t, &value, &gap));
 
+    /* What the modules of a base missed, both directions together.  Few answers are joined
+     * with the next ones. */
+    {
+        static const char* const lines[] = {
+            "2026-12-28 12:00:00,0012907E,Base,,,,,,,,,-69,03 02 M>B 02:1 of 1 B>M 02:1/1",
+            "2026-12-28 12:10:00,0012907E,Base,,,,,,,,,-69,03 02 M>B 02:4 of 49 B>M 02:0/9",
+            "2026-12-28 12:20:00,0012907E,Base,,,,,,,,,-69,03 02 M>B 02:20 of 50 B>M 02:5/50",
+            "2026-12-28 12:30:00,0012907E,Base,,,,,,,,,-69,03 02 04 M>B 03:9 of 10 B>M 04:1/2",
+            "2026-12-28 11:50:00,0012907E,Base,,,,,,,,,-69,03 02 05 M>B none of 50 B>M 02:0/1",
+            "2026-12-28 11:29:00,0012907E,Base,,,,,,,,,-69,03 02 M>B 02:50 of 50",
+        };
+        static NetatmoTrend missed;
+        netatmo_record_time(lines[0], &r.time);
+        netatmo_trend_init(&missed, 0x0012907E, r.time, 3600);
+        for(uint8_t i = 0; i < 6; ++i) {
+            if(i == 4) {
+                assert(missed.link_count == 3);
+                netatmo_trend_join(&missed);
+                assert(missed.link_count == 2 && netatmo_trend_needs_earlier(&missed));
+            }
+            assert(netatmo_record_parse(lines[i], &r));
+            netatmo_trend_add(&missed, &r);
+        }
+        assert(!netatmo_trend_needs_earlier(&missed));
+        const NetatmoTrendLink* link = &missed.links[0];
+        assert(link[0].number == 2 && link[1].number == 3 && missed.link_count == 2);
+        assert(!link->total[0] && link->missed[15] == 6 && link->total[15] == 60);
+        /* The rest at the end counts for the last column. */
+        assert(link->missed[30] == 25 && link->total[30] == 110 && !link->total[45]);
+        assert(netatmo_trend_link_max(link) == 227);
+        assert(link->all.missed == 31 && link->all.total == 170);
+        assert(netatmo_trend_link_edge(&missed, link, &value, &gap) && value == 50 && gap);
+        /* A column with many answers keeps the share. */
+        netatmo_trend_init(&missed, 0x0012907E, r.time, 3600);
+        for(uint8_t i = 0; i < 9; ++i)
+            netatmo_trend_add(&missed, &r);
+        assert(link->all.total == 450 && link->missed[0] == link->total[0] && link->total[0] > 99);
+    }
+
+    /* Heat demand of the valves of a base; a valve counts for 15 minutes. */
+    {
+        static const char* const lines[] = {
+            "2026-12-28 11:55:00,01129102,Valve,20.0,,,,,,,,-69,target 21.0 demand 40 state 10 ",
+            "2026-12-28 12:00:00,01129103,Valve,20.0,,,,,,,,-69,target 21.0 demand 100 state 10 ",
+            "2026-12-28 12:00:01,01139103,Valve,20.0,,,,,,,,-69,target 21.0 demand 90 state 10 ",
+            "2026-12-28 12:05:00,01129102,Valve,20.0,,,,,,,,-69,target 21.0 demand 0 state 10 ",
+            "2026-12-28 12:05:20,01129103,Valve,20.0,,,,,,,,-69,target 21.0 demand 0 state 10 ",
+        };
+        static NetatmoTrend heat;
+        uint8_t average = 0, last = 0;
+        netatmo_record_time(lines[1], &r.time);
+        netatmo_trend_init(&heat, 0x0012907E, r.time, 3600);
+        assert(!netatmo_trend_heat(&heat, &average, &last));
+        for(uint8_t i = 0; i < 5; ++i) {
+            assert(netatmo_record_parse(lines[i], &r) && r.demand <= 100);
+            netatmo_trend_add(&heat, &r);
+        }
+        netatmo_trend_join(&heat);
+        const uint8_t* columns = heat.heat.columns;
+        assert(columns[0] == 70 && columns[6] == 70); /* 40 s each */
+        assert(columns[7] == 60); /* 20 s of 70 and 20 s of 50 */
+        assert(columns[8] == 0 && columns[29] == 0);
+        assert(columns[31] == NETATMO_DEMAND_UNKNOWN && columns[89] == NETATMO_DEMAND_UNKNOWN);
+        assert(netatmo_trend_heat(&heat, &average, &last) && last == 0 && average > 15);
+        netatmo_trend_init(&heat, 7, 1000, 3600);
+        assert(!netatmo_trend_heat(&heat, &average, &last));
+    }
+
     printf("All history tests passed.\n");
     return 0;
 }

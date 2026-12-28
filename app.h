@@ -295,6 +295,7 @@ typedef struct {
     NetatmoTrend* trend; /* shown, only while the screen is open */
     NetatmoTrend* trend_new; /* being loaded */
     uint8_t trend_hours_index;
+    uint8_t trend_page; /* of a base with many modules */
     uint32_t trend_id; /* what was asked for last */
     uint32_t trend_span;
     uint32_t trend_started;

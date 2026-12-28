@@ -11,6 +11,8 @@ Unreleased:
 - The protocol document has new findings about heating systems: the opening that valves send, a command and the size limit of polls with data, and poll values that are probably the signal at the base in dB. The number that a base sends to all its valves is not the real outdoor temperature.
 - The screensaver of *Module status* shows the name of the device, the battery in percent, and how much module and base hear of each other. For a base station it shows the lowest of these values among its modules.
 - The screensaver of an indoor or outdoor module has a larger temperature on the left, with the humidity and the CO2 level at the right. A weather symbol marks an outdoor module.
+- Trends of a base station: the share of missed answers of each of its modules, and for a heating base the average demand for heat of its valves.
+- Data in the polls of a heating base is saved again after 5 minutes if it is still sent unchanged.
 - Screensavers mark averages of more than one value with the symbol ø.
 
 v1.3:

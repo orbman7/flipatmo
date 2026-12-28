@@ -348,7 +348,7 @@ bool apply_frame(App* app, const RxFrame* frame) {
  *
  * True every 10 minutes for a base station that is in the list, so not for noise, and once
  * more when its cycle is known.  Changed data in a poll has its own rule; data that was
- * saved already is taken out of the poll.  The counts since the last row start again. */
+ * saved in the last 5 minutes is taken out of the poll.  The counts since the last row start again. */
 bool base_row_due(App* app, NetatmoReading* base, uint32_t* cycle_ms, NetatmoPollCounts* counts) {
     bool due = false;
     uint32_t now = furi_get_tick();
@@ -360,9 +360,16 @@ bool base_row_due(App* app, NetatmoReading* base, uint32_t* cycle_ms, NetatmoPol
         if(app->poll_saved == base->id) {
             sensor->poll_rows.count = 1;
             sensor->poll_rows.data = app->poll_saved_data;
+            sensor->poll_rows.last = now;
             app->poll_saved = 0;
         }
-        if(data == sensor->poll_rows.data) data = base->poll_data = 0;
+        if(data && data == sensor->poll_rows.data) {
+            if(netatmo_poll_repeat_due(&sensor->poll_rows, now)) {
+                sensor->poll_rows.data = ~data; /* counts as a change */
+            } else {
+                data = base->poll_data = 0;
+            }
+        }
     }
     if(data && !sensor) {
         due = true; /* might be the only one that is ever received */

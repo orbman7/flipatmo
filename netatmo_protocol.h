@@ -253,6 +253,8 @@ typedef struct {
 uint32_t netatmo_poll_hash(const NetatmoReading* base);
 
 /* True if a poll with this data is to be saved, which is then taken as done. */
+/* True if the last row is 5 minutes old, so that the same data is worth another one. */
+bool netatmo_poll_repeat_due(const NetatmoPollRows* rows, uint32_t time);
 bool netatmo_poll_row_due(NetatmoPollRows* rows, uint32_t data, uint32_t time);
 
 /* The same for the frames of heating modules, but the first five are always saved,

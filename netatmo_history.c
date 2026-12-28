@@ -109,23 +109,28 @@ static const char* parse_tenths(const char* text, int32_t* value, bool* found) {
 
 /* A value of the last column by its name, such as "target 21.0 ".  Without the space at the
  * end the line was cut off there. */
-static void
-    parse_named(NetatmoRecord* record, const char* text, const char* name, uint8_t metric) {
+static bool named_tenths(const char* text, const char* name, int32_t* result) {
     const char* pos = strstr(text, name);
-    if(!pos) return;
+    if(!pos) return false;
     char* end;
     int32_t value = (int32_t)strtoul(pos + strlen(name), &end, 10) * 10;
     if(*end == '.' && end[1] >= '0' && end[1] <= '9') {
         value += end[1] - '0';
         end += 2;
     }
-    if(*end != ' ' || end == pos + strlen(name)) return;
-    record->value[metric] = value;
-    record->metrics |= 1 << metric;
+    if(*end != ' ' || end == pos + strlen(name)) return false;
+    *result = value;
+    return true;
+}
+
+static void
+    parse_named(NetatmoRecord* record, const char* text, const char* name, uint8_t metric) {
+    if(named_tenths(text, name, &record->value[metric])) record->metrics |= 1 << metric;
 }
 
 bool netatmo_record_parse(const char* line, NetatmoRecord* record) {
     memset(record, 0, sizeof(*record));
+    record->demand = NETATMO_DEMAND_UNKNOWN;
     if(!netatmo_record_time(line, &record->time)) return false;
 
     const char* pos = line + 20;
@@ -181,6 +186,10 @@ bool netatmo_record_parse(const char* line, NetatmoRecord* record) {
     if(pos && (record->kind == NetatmoKindValve || record->kind == NetatmoKindThermostat)) {
         parse_named(record, pos, "target ", NetatmoMetricTarget);
         parse_named(record, pos, "open ", NetatmoMetricOpen);
+        int32_t demand;
+        if(named_tenths(pos, "demand ", &demand) && demand >= 0 && demand <= 1000) {
+            record->demand = (uint8_t)(demand / 10);
+        }
     }
     if(pos && record->kind == NetatmoKindBase) {
         record->links = pos;
@@ -368,8 +377,10 @@ static NetatmoReportModule*
 /* "02 03 04 cycle 6.409s M>B 02:12 of 94 B>M 02:3/80 03:0/85", see netatmo_csv_row().
  * Older rows ("missed 02:12 of 94") only tell the number of polls if something was
  * missed, which would give too high a share. */
-static void report_add_links(NetatmoReport* report, NetatmoReportModule* base, const char* links) {
-    const uint32_t base_id = base->id;
+typedef void (
+    *LinkCallback)(void* context, uint8_t number, bool to_base, uint32_t missed, uint32_t total);
+
+static void read_links(const char* links, LinkCallback callback, void* context) {
     const char* missed = strstr(links, "M>B ");
     const char* of = missed ? strstr(missed, " of ") : NULL;
     if(of) {
@@ -382,9 +393,7 @@ static void report_add_links(NetatmoReport* report, NetatmoReportModule* base, c
             snprintf(name, sizeof(name), " %02X:", (unsigned)(number & 0xff));
             const char* found = strstr(missed, name);
             const uint32_t count = found && found < of ? strtoul(found + 4, NULL, 10) : 0;
-            share_add(&base->to_base, count, polls);
-            NetatmoReportModule* module = report_module(report, base_id, number);
-            if(module) share_add(&module->to_base, count, polls);
+            callback(context, (uint8_t)number, true, count, polls);
         }
     }
     const char* pos = strstr(links, "B>M ");
@@ -396,12 +405,24 @@ static void report_add_links(NetatmoReport* report, NetatmoReportModule* base, c
         const uint32_t count = strtoul(end + 1, &end, 10);
         if(*end != '/') break;
         const uint32_t frames = strtoul(end + 1, &end, 10);
-        share_add(&base->to_module, count, frames);
-        NetatmoReportModule* module = report_module(report, base_id, number);
-        if(module) share_add(&module->to_module, count, frames);
+        callback(context, (uint8_t)number, false, count, frames);
         if(*end != ' ') break;
         pos = end + 1;
     }
+}
+
+typedef struct {
+    NetatmoReport* report;
+    NetatmoReportModule* base;
+} ReportLinks;
+
+static void
+    report_add_link(void* context, uint8_t number, bool to_base, uint32_t missed, uint32_t total) {
+    const ReportLinks* links = context;
+    NetatmoReportModule* base = links->base;
+    NetatmoReportModule* module = report_module(links->report, base->id, number);
+    share_add(to_base ? &base->to_base : &base->to_module, missed, total);
+    if(module) share_add(to_base ? &module->to_base : &module->to_module, missed, total);
 }
 
 void netatmo_report_add(NetatmoReport* report, const NetatmoRecord* record) {
@@ -449,7 +470,10 @@ void netatmo_report_add(NetatmoReport* report, const NetatmoRecord* record) {
         if(record->metrics & (1 << i))
             stats_add(&module->stats[i], record->value[i], record->time);
     }
-    if(record->links) report_add_links(report, module, record->links);
+    if(record->links) {
+        ReportLinks links = {.report = report, .base = module};
+        read_links(record->links, report_add_link, &links);
+    }
 }
 
 void netatmo_trend_init(NetatmoTrend* trend, uint32_t id, uint32_t start, uint32_t span) {
@@ -457,10 +481,186 @@ void netatmo_trend_init(NetatmoTrend* trend, uint32_t id, uint32_t start, uint32
     trend->id = id;
     trend->start = start;
     trend->span = span;
+    if(netatmo_trend_is_base(trend)) {
+        memset(trend->heat.columns, NETATMO_DEMAND_UNKNOWN, sizeof(trend->heat.columns));
+    }
+}
+
+bool netatmo_trend_is_base(const NetatmoTrend* trend) {
+    return (trend->id & 0xFF00FFFF) == 0x0000907E;
+}
+
+static uint8_t trend_column(const NetatmoTrend* trend, uint32_t time) {
+    return (uint8_t)((uint64_t)(time - trend->start) * NETATMO_TREND_COLUMNS / trend->span);
+}
+
+/* The demand of all valves from the time done so far up to this one */
+static void heat_advance(NetatmoTrend* trend, uint32_t end) {
+    NetatmoTrendHeat* heat = &trend->heat;
+    if(!heat->time) return;
+    if(heat->time < trend->start) heat->time = end < trend->start ? end : trend->start;
+    while(heat->time < end) {
+        uint32_t next = heat->time + 60;
+        if(next > end) next = end;
+        const uint8_t column = trend_column(trend, heat->time);
+        const uint32_t column_end =
+            trend->start +
+            (uint32_t)(((uint64_t)(column + 1) * trend->span + NETATMO_TREND_COLUMNS - 1) /
+                       NETATMO_TREND_COLUMNS);
+        if(next > column_end) next = column_end;
+        uint32_t sum = 0;
+        uint8_t valves = 0;
+        for(uint8_t i = 0; i < NETATMO_MODULE_MAX; ++i) {
+            if(!heat->heard[i] || heat->time - heat->heard[i] > 15 * 60) continue;
+            sum += heat->demand[i];
+            valves++;
+        }
+        if(valves) {
+            heat->sum += (next - heat->time) * sum / valves;
+            heat->seconds += next - heat->time;
+        }
+        heat->time = next;
+        if(next < column_end && next < trend->start + trend->span) continue;
+        if(heat->seconds) {
+            heat->columns[column] = (uint8_t)((heat->sum + heat->seconds / 2) / heat->seconds);
+        }
+        heat->sum = 0;
+        heat->seconds = 0;
+    }
+}
+
+static void trend_add_heat(NetatmoTrend* trend, const NetatmoRecord* record) {
+    NetatmoTrendHeat* heat = &trend->heat;
+    const uint8_t number = record->id & 0xff;
+    if(record->demand == NETATMO_DEMAND_UNKNOWN || number >= NETATMO_MODULE_MAX) return;
+    if((record->id & 0xFFFFFF00) != (0x01009100 | (trend->id & 0x00FF0000))) return;
+    if(record->time < heat->time || record->time >= trend->start + trend->span) return;
+    if(!heat->time) heat->time = record->time;
+    heat_advance(trend, record->time);
+    heat->demand[number] = record->demand;
+    heat->heard[number] = record->time;
+}
+
+bool netatmo_trend_heat(const NetatmoTrend* trend, uint8_t* average, uint8_t* last) {
+    if(!netatmo_trend_is_base(trend)) return false;
+    uint32_t sum = 0;
+    uint8_t count = 0;
+    for(uint8_t x = 0; x < NETATMO_TREND_COLUMNS; ++x) {
+        if(trend->heat.columns[x] == NETATMO_DEMAND_UNKNOWN) continue;
+        *last = trend->heat.columns[x];
+        sum += *last;
+        count++;
+    }
+    if(count) *average = (uint8_t)((sum + count / 2) / count);
+    return count > 0;
+}
+
+int32_t netatmo_share_tenths(uint32_t missed, uint32_t total) {
+    return total ? rounded_average((int64_t)missed * 1000, total) : 0;
+}
+
+/* Joining values more than 15 minutes apart would only be dotted, and a base has a row at
+ * least every 10 minutes. */
+#define LINK_BEFORE (30 * 60)
+
+static void
+    link_column_add(NetatmoTrendLink* link, uint8_t column, uint32_t missed, uint32_t total) {
+    missed += link->missed[column];
+    total += link->total[column];
+    while(total > UINT8_MAX) {
+        missed = (missed + 1) / 2;
+        total = (total + 1) / 2;
+    }
+    link->missed[column] = (uint8_t)missed;
+    link->total[column] = (uint8_t)total;
+}
+
+static void link_column_move(NetatmoTrendLink* link, uint8_t from, uint8_t to) {
+    link_column_add(link, to, link->missed[from], link->total[from]);
+    link->missed[from] = 0;
+    link->total[from] = 0;
+}
+
+typedef struct {
+    NetatmoTrend* trend;
+    uint32_t time;
+} TrendLinks;
+
+static void
+    trend_add_link(void* context, uint8_t number, bool to_base, uint32_t missed, uint32_t total) {
+    (void)to_base;
+    const TrendLinks* links = context;
+    NetatmoTrend* trend = links->trend;
+    if(missed > total || !total) return;
+    uint8_t pos = 0;
+    while(pos < trend->link_count && trend->links[pos].number < number)
+        pos++;
+    NetatmoTrendLink* link = &trend->links[pos];
+    bool found = pos < trend->link_count && link->number == number;
+    if(links->time < trend->start) {
+        if(!found || trend->start - links->time > LINK_BEFORE) return;
+        share_add(&link->before, missed, total);
+        if(links->time > link->before_time) link->before_time = links->time;
+        return;
+    }
+    if(!found) {
+        if(trend->link_count == NETATMO_LINKS_MAX) return;
+        memmove(link + 1, link, (trend->link_count - pos) * sizeof(*link));
+        memset(link, 0, sizeof(*link));
+        link->number = number;
+        trend->link_count++;
+    }
+    uint8_t column = trend_column(trend, links->time);
+    link_column_add(link, column, missed, total);
+    share_add(&link->all, missed, total);
+}
+
+void netatmo_trend_join(NetatmoTrend* trend) {
+    if(!netatmo_trend_is_base(trend)) return;
+    heat_advance(trend, trend->start + trend->span);
+    trend->heat.time = UINT32_MAX; /* nothing more */
+    uint8_t kept = 0;
+    for(uint8_t i = 0; i < trend->link_count; ++i) {
+        NetatmoTrendLink* link = &trend->links[i];
+        if(link->all.total < NETATMO_TREND_ANSWERS_MIN) continue;
+        int16_t last = -1; /* column with enough */
+        int16_t open = -1; /* a later one without */
+        for(uint8_t x = 0; x < NETATMO_TREND_COLUMNS; ++x) {
+            if(!link->total[x]) continue;
+            if(open >= 0) link_column_move(link, (uint8_t)open, x);
+            open = x;
+            if(link->total[x] < NETATMO_TREND_ANSWERS_MIN) continue;
+            last = x;
+            open = -1;
+        }
+        /* What is left at the end belongs to the last one. */
+        if(open >= 0 && last >= 0) link_column_move(link, (uint8_t)open, (uint8_t)last);
+        if(kept != i) trend->links[kept] = *link;
+        kept++;
+    }
+    trend->link_count = kept;
+}
+
+int32_t netatmo_trend_link_max(const NetatmoTrendLink* link) {
+    int32_t max = 0;
+    for(uint8_t x = 0; x < NETATMO_TREND_COLUMNS; ++x) {
+        int32_t value = netatmo_share_tenths(link->missed[x], link->total[x]);
+        if(value > max) max = value;
+    }
+    return max;
 }
 
 void netatmo_trend_add(NetatmoTrend* trend, const NetatmoRecord* record) {
+    const bool base = netatmo_trend_is_base(trend);
+    if(base) trend_add_heat(trend, record);
     if(record->id != trend->id) return;
+    if(base && record->links) {
+        if(record->time >= trend->start && record->time - trend->start >= trend->span) return;
+        TrendLinks links = {.trend = trend, .time = record->time};
+        read_links(record->links, trend_add_link, &links);
+        return;
+    }
+    if(base) return;
     if(record->time < trend->start) {
         if(trend->start - record->time > trend->span) return;
         for(uint8_t i = 0; i < NetatmoMetricCount; ++i) {
@@ -509,11 +709,50 @@ uint8_t netatmo_trend_max_gap(const NetatmoTrend* trend) {
 }
 
 bool netatmo_trend_needs_earlier(const NetatmoTrend* trend) {
+    for(uint8_t i = 0; i < trend->link_count; ++i) {
+        if(!trend->links[i].total[0] && !trend->links[i].before_time) return true;
+    }
+    if(netatmo_trend_is_base(trend)) return false;
     for(uint8_t i = 0; i < NetatmoMetricCount; ++i) {
         const NetatmoTrendMetric* metric = &trend->metrics[i];
         if(metric->stats.count && !metric->count[0] && !metric->before_time) return true;
     }
     return false;
+}
+
+/* Where the line from a value before to the first one, in a later column, meets the edge */
+static int32_t edge_value(
+    const NetatmoTrend* trend,
+    int32_t before,
+    uint32_t before_time,
+    int32_t first,
+    uint8_t column,
+    bool* gap) {
+    /* Seconds from the value before to the edge, and to the first value */
+    int64_t edge = trend->start - before_time;
+    int64_t distance = edge + (int64_t)column * trend->span / NETATMO_TREND_COLUMNS;
+    *gap = distance * NETATMO_TREND_COLUMNS > (int64_t)netatmo_trend_max_gap(trend) * trend->span;
+    return before + (int32_t)((first - before) * edge / distance);
+}
+
+bool netatmo_trend_link_edge(
+    const NetatmoTrend* trend,
+    const NetatmoTrendLink* link,
+    int32_t* value,
+    bool* gap) {
+    if(link->before.total < NETATMO_TREND_ANSWERS_MIN || link->total[0]) return false;
+    uint8_t column = 1;
+    while(!link->total[column]) {
+        if(++column == NETATMO_TREND_COLUMNS) return false;
+    }
+    *value = edge_value(
+        trend,
+        netatmo_share_tenths(link->before.missed, link->before.total),
+        link->before_time,
+        netatmo_share_tenths(link->missed[column], link->total[column]),
+        column,
+        gap);
+    return true;
 }
 
 bool netatmo_trend_edge(
@@ -527,10 +766,6 @@ bool netatmo_trend_edge(
     while(!netatmo_trend_column(metric, column, &first)) {
         if(++column == NETATMO_TREND_COLUMNS) return false;
     }
-    /* Seconds from the value before to the edge, and to the first value */
-    int64_t edge = trend->start - metric->before_time;
-    int64_t distance = edge + (int64_t)column * trend->span / NETATMO_TREND_COLUMNS;
-    *value = metric->before + (int32_t)((first - metric->before) * edge / distance);
-    *gap = distance * NETATMO_TREND_COLUMNS > (int64_t)netatmo_trend_max_gap(trend) * trend->span;
+    *value = edge_value(trend, metric->before, metric->before_time, first, column, gap);
     return true;
 }

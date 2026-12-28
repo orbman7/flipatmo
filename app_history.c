@@ -79,8 +79,9 @@ static void history_report(App* app) {
 static void trend_line(const char* line, void* context) {
     App* app = context;
     NetatmoRecord record;
-    if(!netatmo_record_parse(line, &record) || record.id != app->trend_new->id) return;
-    netatmo_record_calibrate(&record, app->history_cal, app->history_cal_count);
+    if(!netatmo_record_parse(line, &record) || is_blocked(app, record.id)) return;
+    if(record.id == app->trend_new->id)
+        netatmo_record_calibrate(&record, app->history_cal, app->history_cal_count);
     netatmo_trend_add(app->trend_new, &record);
 }
 
@@ -93,13 +94,35 @@ static void trend_read(App* app, uint32_t start, uint32_t end) {
     }
 }
 
+/* The ID of a module from that of its base, 00 <station> 90 7E */
+static uint32_t module_id(uint32_t base_id, uint8_t number) {
+    return 0x01009100 | (base_id & 0x00FF0000) | number;
+}
+
+/* Blocked modules do not show up anywhere. */
+static void trend_drop_blocked(const App* app, NetatmoTrend* trend) {
+    uint8_t kept = 0;
+    for(uint8_t i = 0; i < trend->link_count; ++i) {
+        if(is_blocked(app, module_id(trend->id, trend->links[i].number))) continue;
+        if(kept != i) trend->links[kept] = trend->links[i];
+        kept++;
+    }
+    trend->link_count = kept;
+}
+
 static void history_trend(App* app) {
     uint32_t start = app->trend_new->start;
     uint32_t span = app->trend_new->span;
+    const bool base = netatmo_trend_is_base(app->trend_new);
+    /* What the valves asked for at the start of the period */
+    if(base && start > 15 * 60) trend_read(app, start - 15 * 60, start);
     trend_read(app, start, start + span);
+    netatmo_trend_join(app->trend_new);
+    trend_drop_blocked(app, app->trend_new);
     /* For the left edge of the graphs.  Mostly the last minutes before are enough. */
     const uint32_t earlier[] = {MIN(30u * 60, span), span};
     for(uint8_t i = 0; i < COUNT_OF(earlier) && !app->history_cancel; ++i) {
+        if(i && base) break; /* of a base only the last half hour */
         if(start <= earlier[i] || !netatmo_trend_needs_earlier(app->trend_new)) break;
         trend_read(app, start - earlier[i], start);
     }
@@ -180,7 +203,20 @@ static void format_metric(
         (unsigned long)(value % 10));
 }
 
-/* The device on the left, its kind and the text on the right.  A long kind is shortened if
+/* The device on the left, a text on the right.  Leaves FontSecondary.  The caller holds the
+ * mutex. */
+static void draw_header_text(Canvas* canvas, const App* app, uint32_t id, const char* text) {
+    char device[NETATMO_NAME_SIZE];
+    format_device(app, id, device, sizeof(device));
+    canvas_set_font(canvas, FontSecondary);
+    uint8_t width = 123 - canvas_string_width(canvas, text);
+    canvas_set_font(canvas, FontPrimary);
+    draw_fitted(canvas, 2, 10, width, device);
+    canvas_set_font(canvas, FontSecondary);
+    canvas_draw_str_aligned(canvas, 126, 10, AlignRight, AlignBottom, text);
+}
+
+/* The same with the kind of the device before the text.  A long kind is shortened if
  * the device would not fit.  Leaves FontSecondary.  The caller holds the mutex. */
 static void
     draw_header(Canvas* canvas, const App* app, uint32_t id, NetatmoKind kind, const char* info) {
@@ -197,11 +233,7 @@ static void
                                                            netatmo_kind_name(kind);
         snprintf(text, sizeof(text), "%s %s", name, info);
     }
-    uint8_t width = 120 - canvas_string_width(canvas, text);
-    canvas_set_font(canvas, FontPrimary);
-    draw_fitted(canvas, 2, 10, width, device);
-    canvas_set_font(canvas, FontSecondary);
-    canvas_draw_str_aligned(canvas, 126, 10, AlignRight, AlignBottom, text);
+    draw_header_text(canvas, app, id, text);
 }
 
 void report_open(App* app) {
@@ -599,6 +631,7 @@ void trend_open(App* app) {
     app->trend_new = trends[1];
     furi_mutex_release(app->mutex);
     app->trend_span = 0; /* loads at once */
+    app->trend_page = 0;
     trend_update(app);
     view_dispatcher_switch_to_view(app->dispatcher, ViewIdTrend);
 }
@@ -619,6 +652,31 @@ static bool trend_graph(const NetatmoTrend* trend, uint8_t metric) {
     if(metric == NetatmoMetricTarget && trend->metrics[NetatmoMetricTemp].stats.count)
         return false;
     return trend->metrics[metric].stats.count;
+}
+
+/* The end of a line so far; x < 0 at the start */
+typedef struct {
+    int16_t x;
+    int16_t y;
+} TrendLine;
+
+/* Dots for a time in which nothing was received */
+static void draw_trend_line(Canvas* canvas, TrendLine* line, int16_t x, int16_t y, bool dots) {
+    if(line->x < 0) {
+        canvas_draw_dot(canvas, x, y);
+    } else if(!dots) {
+        canvas_draw_line(canvas, line->x, line->y, x, y);
+    } else {
+        int16_t dx = x - line->x;
+        int16_t dy = y - line->y;
+        int16_t length = MAX(dx, abs(dy));
+        for(int16_t i = 3; i < length; i += 3) {
+            canvas_draw_dot(canvas, line->x + dx * i / length, line->y + dy * i / length);
+        }
+        canvas_draw_dot(canvas, x, y);
+    }
+    line->x = x;
+    line->y = y;
 }
 
 /* One value: the graph on the left, the numbers on the right */
@@ -670,8 +728,7 @@ static void draw_trend_metric(
     }
     uint8_t graph_height = height - 4;
     uint8_t max_gap = netatmo_trend_max_gap(trend);
-    int16_t last_x = -1;
-    int16_t last_y = 0;
+    TrendLine line = {.x = -1};
     for(uint8_t x = 0; x < NETATMO_TREND_COLUMNS; ++x) {
         int32_t value;
         if(x == 0 && has_edge) {
@@ -680,23 +737,8 @@ static void draw_trend_metric(
             continue;
         }
         int16_t y = top + 2 + graph_height - 1 - (value - low) * (graph_height - 1) / range;
-        if(last_x < 0) {
-            canvas_draw_dot(canvas, x, y);
-        } else if(x - last_x <= max_gap && !gap) {
-            canvas_draw_line(canvas, last_x, last_y, x, y);
-        } else {
-            /* Nothing received for a while: dots in between */
-            int16_t dx = x - last_x;
-            int16_t dy = y - last_y;
-            int16_t length = MAX(dx, abs(dy));
-            for(int16_t i = 3; i < length; i += 3) {
-                canvas_draw_dot(canvas, last_x + dx * i / length, last_y + dy * i / length);
-            }
-            canvas_draw_dot(canvas, x, y);
-        }
+        draw_trend_line(canvas, &line, x, y, gap || x - line.x > max_gap);
         if(x) gap = false; /* only about the line from the edge */
-        last_x = x;
-        last_y = y;
     }
 
     for(uint8_t x = 0; targets && x < NETATMO_TREND_COLUMNS; ++x) {
@@ -737,6 +779,161 @@ static void draw_trend_metric(
     canvas_set_color(canvas, ColorBlack);
 }
 
+/* Tenths of a percent; without decimals from 10 % on */
+static void format_share(int32_t tenths, char* out, size_t size) {
+    if(tenths >= 100) {
+        snprintf(out, size, "%ld", (long)netatmo_tenths_round(tenths));
+    } else {
+        snprintf(out, size, "%ld.%ld", (long)(tenths / 10), (long)(tenths % 10));
+    }
+}
+
+/* What one module of a base missed: its name and the line, at the right the average and below
+ * it the highest value.  The scale is the same for all modules. */
+static void draw_trend_link(
+    Canvas* canvas,
+    const App* app,
+    const NetatmoTrend* trend,
+    const NetatmoTrendLink* link,
+    int32_t scale,
+    uint8_t top,
+    uint8_t height,
+    bool inverse) {
+    canvas_set_color(canvas, ColorBlack);
+    if(inverse) {
+        canvas_draw_box(canvas, 0, top, 128, height);
+        canvas_set_color(canvas, ColorWhite);
+    }
+    const uint8_t bottom = top + height - 2;
+    const uint8_t max_gap = netatmo_trend_max_gap(trend);
+    int32_t edge = 0;
+    bool gap = false;
+    const bool has_edge = netatmo_trend_link_edge(trend, link, &edge, &gap);
+    TrendLine line = {.x = -1};
+    int32_t left = 0; /* the highest values where the name could be */
+    int32_t right = 0;
+    for(uint8_t x = 0; x < NETATMO_TREND_COLUMNS; ++x) {
+        int32_t value = netatmo_share_tenths(link->missed[x], link->total[x]);
+        if(x == 0 && has_edge) {
+            value = edge;
+        } else if(!link->total[x]) {
+            continue;
+        }
+        if(x < 40) left = MAX(left, value);
+        if(x >= NETATMO_TREND_COLUMNS - 40) right = MAX(right, value);
+        int16_t y = bottom - value * (height - 4) / scale;
+        draw_trend_line(canvas, &line, x, y, gap || x - line.x > max_gap);
+        if(x) gap = false; /* only about the line from the edge */
+    }
+
+    char text[36];
+    char share[28];
+    format_device(app, module_id(trend->id, link->number), text, sizeof(text));
+    canvas_set_custom_u8g2_font(canvas, u8g2_font_tom_thumb_4x6_tr);
+    /* Where the line leaves more room */
+    if(left > right) {
+        canvas_draw_str_aligned(canvas, 88, top + 7, AlignRight, AlignBottom, text);
+    } else {
+        canvas_draw_str_aligned(canvas, 1, top + 7, AlignLeft, AlignBottom, text);
+    }
+
+    char highest[28];
+    format_share(netatmo_trend_link_max(link), highest, sizeof(highest));
+    format_share(netatmo_share_tenths(link->all.missed, link->all.total), share, sizeof(share));
+    if(height < 16) { /* average/max% in one line */
+        snprintf(text, sizeof(text), "/%s%%", highest);
+        canvas_draw_str_aligned(canvas, 127, top + 8, AlignRight, AlignBottom, text);
+        const uint8_t x = 126 - canvas_string_width(canvas, text);
+        canvas_set_font(canvas, FontSecondary);
+        canvas_draw_str_aligned(canvas, x, top + 8, AlignRight, AlignBottom, share);
+    } else {
+        const uint8_t y = top + (height - 16) / 2;
+        canvas_draw_str_aligned(canvas, 127, y + 9, AlignRight, AlignBottom, "%");
+        snprintf(text, sizeof(text), "max %s", highest);
+        canvas_draw_str_aligned(canvas, 127, y + 15, AlignRight, AlignBottom, text);
+        canvas_set_font(canvas, FontPrimary);
+        canvas_draw_str_aligned(canvas, 123, y + 9, AlignRight, AlignBottom, share);
+    }
+    canvas_set_color(canvas, ColorBlack);
+}
+
+/* Average demand for heat of the valves; at the right the latest value and the average */
+static void
+    draw_trend_heat(Canvas* canvas, const NetatmoTrend* trend, uint8_t top, uint8_t height) {
+    uint8_t average = 0;
+    uint8_t last = 0;
+    if(!netatmo_trend_heat(trend, &average, &last)) return;
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_box(canvas, 0, top, 128, height);
+    canvas_set_color(canvas, ColorWhite);
+    /* The title has its own line. */
+    canvas_set_custom_u8g2_font(canvas, u8g2_font_tom_thumb_4x6_tr);
+    canvas_draw_str_aligned(canvas, 1, top + 7, AlignLeft, AlignBottom, "heat demand");
+    const uint8_t bottom = top + height - 2;
+    TrendLine line = {.x = -1};
+    for(uint8_t x = 0; x < NETATMO_TREND_COLUMNS; ++x) {
+        const uint8_t value = trend->heat.columns[x];
+        if(value == NETATMO_DEMAND_UNKNOWN) continue;
+        draw_trend_line(canvas, &line, x, bottom - value * (height - 11) / 100, x - line.x > 1);
+    }
+    char text[12];
+    canvas_draw_str_aligned(canvas, 127, top + 17, AlignRight, AlignBottom, "%");
+    snprintf(text, sizeof(text), "avg %u", average);
+    canvas_draw_str_aligned(canvas, 127, top + height - 2, AlignRight, AlignBottom, text);
+    snprintf(text, sizeof(text), "%u", last);
+    canvas_set_font(canvas, FontBigNumbers);
+    canvas_draw_str_aligned(canvas, 123, top + 17, AlignRight, AlignBottom, text);
+    canvas_set_color(canvas, ColorBlack);
+}
+
+/* The heat demand gets most of the first page; the lines of the modules are low, as they
+ * only have to show when the reception was bad. */
+#define TREND_HEAT_HEIGHT 30
+#define TREND_LINK_HEIGHT 10
+#define TREND_LINKS       5 /* on a page */
+#define TREND_HEAT_LINKS  2 /* on the page with the heat demand */
+
+static bool trend_has_heat(const NetatmoTrend* trend) {
+    uint8_t average, last;
+    return netatmo_trend_heat(trend, &average, &last);
+}
+
+static uint8_t trend_pages(const NetatmoTrend* trend) {
+    uint8_t places = trend->link_count;
+    if(trend_has_heat(trend)) places += TREND_LINKS - TREND_HEAT_LINKS;
+    return MAX(1, (places + TREND_LINKS - 1) / TREND_LINKS);
+}
+
+static void draw_trend_base(Canvas* canvas, const App* app, const NetatmoTrend* trend) {
+    int32_t scale = 100; /* at least 10 % */
+    for(uint8_t i = 0; i < trend->link_count; ++i) {
+        scale = MAX(scale, netatmo_trend_link_max(&trend->links[i]));
+    }
+    const bool heat = trend_has_heat(trend);
+    const uint8_t page = app->trend_page % trend_pages(trend);
+    uint8_t height = TREND_LINK_HEIGHT;
+    if(!heat && trend->link_count && trend->link_count < TREND_LINKS) {
+        height = MIN(50 / trend->link_count, 16);
+    }
+    uint8_t first = page * TREND_LINKS;
+    uint8_t count = TREND_LINKS;
+    uint8_t top = 14;
+    bool inverse = true;
+    if(heat && page == 0) {
+        draw_trend_heat(canvas, trend, top, TREND_HEAT_HEIGHT);
+        top += TREND_HEAT_HEIGHT;
+        inverse = false;
+        count = TREND_HEAT_LINKS;
+    } else if(heat) {
+        first -= TREND_LINKS - TREND_HEAT_LINKS;
+    }
+    for(uint8_t i = first; i < first + count && i < trend->link_count; ++i) {
+        draw_trend_link(canvas, app, trend, &trend->links[i], scale, top, height, inverse);
+        top += height;
+        inverse = !inverse;
+    }
+}
+
 void draw_trend(Canvas* canvas, void* context) {
     App* app = app_from_model(context);
     canvas_clear(canvas);
@@ -752,15 +949,29 @@ void draw_trend(Canvas* canvas, void* context) {
         uint8_t hours = trend_hours[app->trend_hours_index];
         char line[24];
         snprintf(line, sizeof(line), " %uh", hours);
-        draw_header(canvas, app, data->id, data->kind, line);
+        const bool loaded = trend->id == data->id && trend->span == hours * 3600u;
+        if(data->kind == NetatmoKindBase) {
+            const uint8_t pages = loaded ? trend_pages(trend) : 1;
+            const uint8_t page = app->trend_page % pages;
+            const char* title = loaded && trend_has_heat(trend) && !page ? "" : "missed ";
+            snprintf(line, sizeof(line), "%s%uh", title, hours);
+            if(pages > 1) {
+                snprintf(line, sizeof(line), "%s%uh %u/%u", title, hours, page + 1, pages);
+            }
+            draw_header_text(canvas, app, data->id, line);
+        } else {
+            draw_header(canvas, app, data->id, data->kind, line);
+        }
         canvas_draw_line(canvas, 0, 13, 127, 13);
 
         uint8_t count = 0;
-        for(uint8_t i = 0; i < NetatmoMetricCount; ++i) {
+        for(uint8_t i = 0; !netatmo_trend_is_base(trend) && i < NetatmoMetricCount; ++i) {
             if(trend_graph(trend, i)) count++;
         }
-        if(trend->id != data->id || trend->span != hours * 3600u) {
+        if(!loaded) {
             canvas_draw_str_aligned(canvas, 64, 40, AlignCenter, AlignBottom, "Reading...");
+        } else if(trend->link_count || trend_has_heat(trend)) {
+            draw_trend_base(canvas, app, trend);
         } else if(!count) {
             snprintf(line, sizeof(line), "No values in %u h", hours);
             canvas_draw_str_aligned(canvas, 64, 40, AlignCenter, AlignBottom, line);
@@ -809,6 +1020,10 @@ bool trend_input_callback(InputEvent* event, void* context) {
     case InputKeyDown:
         select_next(app);
         break;
+    case InputKeyRight: /* more modules of a base */
+        if(event->type == InputTypeShort) app->trend_page++;
+        refresh_view(app->view_trend);
+        return true;
     case InputKeyOk:
         if(event->type != InputTypeShort) return true;
         app->trend_hours_index = (app->trend_hours_index + 1) % sizeof(trend_hours);
