@@ -3,9 +3,13 @@
 
 #include <notification/notification_messages.h>
 
-/* The same limit everywhere: old values, silent devices, the screensaver */
+/* The same limit everywhere, except for CO2: old values, silent devices, the screensaver */
 bool is_recent(uint32_t tick) {
     return furi_get_tick() - tick <= RECENT_MS;
+}
+
+bool co2_is_recent(const Sensor* sensor) {
+    return furi_get_tick() - sensor->last_co2 <= CO2_RECENT_MS;
 }
 
 /* Modules check in every few seconds even when their readings are not received,

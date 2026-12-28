@@ -254,13 +254,12 @@ static void draw_sensor_row(
         canvas_draw_str(canvas, 2, text_y, id);
     }
 
-    uint32_t age = sensor_age(sensor);
+    bool old = sensor_age(sensor) > RECENT_MS;
     if(reading_mode == ListReadingCo2 && (sensor->data.fields & NetatmoFieldCo2)) {
-        age = furi_get_tick() - sensor->last_co2;
+        old = !co2_is_recent(sensor);
     } else if(reading_mode == ListReadingSignal) {
-        age = furi_get_tick() - sensor->last_seen;
+        old = !is_recent(sensor->last_seen);
     }
-    bool old = age > RECENT_MS;
 
     /* The value ends at the right edge, 6 pixels per character.  A smaller
      * percent sign than the font's leaves 3 more pixels on the left. */
@@ -622,7 +621,7 @@ void draw_detail(Canvas* canvas, void* context) {
             snprintf(line, sizeof(line), "CO2 raw: waiting");
         }
         canvas_draw_str(canvas, 2, 32, line);
-        if((data->fields & NetatmoFieldCo2) && !is_recent(sensor.last_co2)) {
+        if((data->fields & NetatmoFieldCo2) && !co2_is_recent(&sensor)) {
             canvas_draw_xbm(canvas, 4 + strlen(line) * 6, 26, 6, 6, small_clock);
         }
         if(co2_is_high(app, &sensor)) {

@@ -1,6 +1,7 @@
 Unreleased:
 
 - The detail page shows the voltage of the battery as well, and the number of frames at the bottom right.
+- CO2 values count as old after 20 minutes instead of 15, as they come less often.
 
 v1.2.2:
 

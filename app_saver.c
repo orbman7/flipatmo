@@ -62,7 +62,7 @@ static bool belongs_to(const NetatmoReading* base, const NetatmoReading* data) {
 
 /* CO2 level in ppm, 0 if the module is not calibrated or the value is old */
 static uint16_t recent_co2(const Sensor* sensor) {
-    return is_recent(sensor->last_co2) ? sensor->co2_ppm : 0;
+    return co2_is_recent(sensor) ? sensor->co2_ppm : 0;
 }
 
 /* The module with the highest level, NULL if no level is known.  With a base station, only

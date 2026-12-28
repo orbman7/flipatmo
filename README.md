@@ -41,7 +41,7 @@ Signs in the list:
 
 - `O` outdoor, `I` indoor, `W` wind, `B` base, `M` module without a full reading
   yet, `?` unknown frame.
-- Small clock: the value is more than 15 minutes old, also on the detail page.
+- Small clock: the value is more than 15 minutes old (CO2: 20 minutes), also on the detail page.
 - Small circle: a frame has just arrived. Radio symbol: a long one, such as a
   full reading.
 - Battery and wireless symbol: battery level and how well the module probably
@@ -112,7 +112,7 @@ signal at the Flipper in the last minute.
 A CO2 level from *CO2 alert ppm* on is shown white on black, on the other screens every few
 seconds in turn with their values.
 
-Values older than 15 minutes are never shown: another device takes the place until the
+Values older than 15 minutes (CO2: 20 minutes) are never shown: another device takes the place until the
 usual one is heard again, except for *Details*. Without any the screensaver ends.
 
 ### Saved readings
