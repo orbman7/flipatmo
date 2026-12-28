@@ -36,7 +36,8 @@ Contents: [1 Overview](#1-overview) · [2 Radio](#2-radio-layer) · [3 Frame](#3
 | Property | Value | |
 | --- | --- | --- |
 | Modulation | 2-FSK (GFSK in the FCC reports), bits sent directly (NRZ), highest bit first, no whitening | [C] |
-| Frequency, Europe | nominally 868.95 MHz; best reception at 868.99 MHz | [C] |
+| Frequency, Europe | best reception at 868.99 MHz [C], so probably 869.0; often given as 868.95 | [L] |
+| Transmit power, Europe | 16 mW | [P] |
 | Frequency, US | 916.0 MHz; second channel for pairing, see below | [P] |
 | Deviation | about ±50 kHz works well; others measured ±38 and ±50 kHz | [C] / [P] |
 | Bit rate | about 100 kbit/s, see below | [C] |
@@ -72,8 +73,19 @@ the checksum.
 
 - The NWS03 reports call 916.0 MHz "Operating" and **916.8 MHz "Pairing"**. The second channel of the other devices
   probably has the same use. [L]
-- So pairing in Europe probably also has its own frequency, which is unknown. [G]
 - The signal is 170 to 240 kHz wide (20 dB), so a receive filter of about 270 kHz fits.
+
+**Channels in Europe.** There is no public database of test reports as in the US, but Netatmo publishes its EU
+declarations of conformity (EN 300 220-1 and -2). All give 16 mW: [P]
+
+| Device | Range, MHz |
+| --- | --- |
+| Thermostat NTH01, valve NRV01 | 868.9-869.1 and 869.7-869.9 |
+| Weather station NWS03, outdoor module NWS01OUT, wind gauge NWA01 | 868.9-869.9 |
+
+- The first range fits the measured 868.99 MHz: the channel is probably 869.0 MHz. [L]
+- The middle of the second one, 869.8 MHz, is 0.8 MHz higher, like 916.8 and 916.0 MHz in the US. So it is probably the
+  channel for pairing. [G]
 
 ## 3. Frame
 
@@ -390,7 +402,7 @@ rtl_433 -f 868.95M -s 1024k -R 0 -X 'n=netatmo,m=FSK_PCM,s=10,l=10,r=800,preambl
 | Poll values `B0`, `B1` | polls of other base versions |
 | Constants of indoor modules | more modules, with their serial numbers and CO2 offsets |
 | Origin of sync word and station byte | both for more stations, with their MAC addresses |
-| Pairing: frames, and the frequency in Europe | wide recording while adding a module |
+| Pairing: frames, and the frequency in Europe | recording around 869.8 MHz while adding a module |
 | Module without base, firmware updates | recording with the base unplugged, or during an update |
 | US station in practice | any recording |
 | Outdoor module of 2012 with four cells | any recording |
@@ -407,6 +419,11 @@ byte, no `7D` and another ID pattern. The CRC is common, so other brands can pas
   [issue 3649](https://github.com/merbanan/rtl_433/issues/3649) (other sync words, slots, rain gauge).
 - Teardowns by Fictiv: [outdoor module](https://www.fictiv.com/teardowns/netatmo-weather-station-teardown-part-1-outdoor-module),
   [base](https://www.fictiv.com/teardowns/netatmo-weather-station-teardown-part-2-indoor-module).
+- EU declarations of conformity: [weather station](https://www.netatmo.com/document/191db7a3-c444-4e54-b9be-d0b765a20306.pdf),
+  [outdoor module](https://static.netatmo.com/declaration/reg_statements/nim_reg_statements.pdf),
+  [wind gauge](https://static.netatmo.com/declaration/reg_statements/nwa_reg_statements.pdf),
+  [thermostat](https://www.netatmo.com/declaration/nth),
+  [valve](https://netatmostatic.blob.core.windows.net/static/declaration/reg_statements/nvp_reg_statement.pdf)
 - FCC test reports: base [2012](https://fccid.io/N3A-NWS01IN/Test-Report/DXX-Report-1733778) (cycle on page 18),
   [2013](https://fccid.io/N3A-NWS02IN/Test-Report/Test-Report-1932384),
   [2016](https://fccid.io/N3A-NWS03IN/Test-Report/Test-Report-3148408); outdoor module

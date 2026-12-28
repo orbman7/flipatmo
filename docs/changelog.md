@@ -1,6 +1,7 @@
 Unreleased:
 
 - Experimental: the target temperature of thermostats is shown and saved, with trends and a page in the history report. Thermostats also get a row in the CSV file at least every 5 minutes.
+- With the US setting, the app listens at exactly 916.0 MHz with the best bit rate. It was 40 kHz higher before.
 - The protocol document has new findings about heating systems. The number that a base sends to all its valves is not the real outdoor temperature.
 
 v1.3:

@@ -7,9 +7,11 @@
 #include "netatmo_protocol.h"
 #include "netatmo_history.h"
 
-#define FREQUENCY_EU 868950000u
-/* Experimental, never tried with a US station.  The FCC filings give 916.0 to
- * 916.9 MHz: 916.0 for normal operation and 916.8 for pairing. */
+/* Measured on a real station.  Often given as 868.95 MHz, but the EU declarations of the
+ * heating devices list 868.9 to 869.1 MHz, so it is probably 869.0. */
+#define FREQUENCY_EU 868990000u
+/* Experimental, never tried with a US station.  The FCC filings give 916.0 MHz for
+ * normal operation; second channels (916.8 to 922.0) are probably for pairing. */
 #define FREQUENCY_US 916000000u
 
 /* Modules talk every ~6 s, and send full readings about every 50 s. */
@@ -19,8 +21,7 @@
 #define STREAM_STALL_MS 3000
 
 /*
- * Radio settings to try, best first.  The first line was measured on a real
- * station: it is centred 40 kHz above the published frequency, and only a bit
+ * Bit rates to try, best first.  The first one was measured on a real station: only a bit
  * clock of 100.8k gets the long runs of zeros in the reading frames across
  * without losing (100.4k) or gaining (101.4k) a bit.  The others are the
  * published figures, which disagree with each other: rtl_433's notes say 97.6,
@@ -29,16 +30,15 @@
  */
 typedef struct {
     const char* name;
-    uint32_t offset; /* Hz above the published frequency */
     uint8_t mdmcfg4; /* RX filter 270 kHz | DRATE_E */
     uint8_t mdmcfg3; /* DRATE_M */
 } BitRate;
 
 static const BitRate bit_rates[] = {
-    {"100.8k", 40000, 0x6B, 0xFC},
-    {"100.0k", 0, 0x6B, 0xF8},
-    {"117.6k", 0, 0x6C, 0x29},
-    {"97.6k", 0, 0x6B, 0xEC},
+    {"100.8k", 0x6B, 0xFC},
+    {"100.0k", 0x6B, 0xF8},
+    {"117.6k", 0x6C, 0x29},
+    {"97.6k", 0x6B, 0xEC},
 };
 #define BIT_RATE_COUNT (sizeof(bit_rates) / sizeof(bit_rates[0]))
 
@@ -163,7 +163,7 @@ static void radio_configure(App* app, uint8_t rate) {
 
     /* Resets the chip first, so any previous state (even sleep) is fine. */
     furi_hal_subghz_load_custom_preset(preset);
-    uint32_t frequency = region_frequency(app) + bit_rates[rate].offset;
+    uint32_t frequency = region_frequency(app);
     furi_hal_subghz_set_frequency_and_path(frequency);
     FURI_LOG_I(TAG, "tuned to %lu Hz, %sbit/s", (unsigned long)frequency, bit_rates[rate].name);
     app->rate = rate;
