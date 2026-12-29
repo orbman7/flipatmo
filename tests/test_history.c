@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
             for(int d = 1; d <= days; ++d) {
                 uint32_t time = netatmo_time(y, mo, d, 23, 59, 58);
                 assert(time == reference(y, mo, d, 23, 59, 58));
-                char expected[24];
+                char expected[48];
                 snprintf(expected, sizeof(expected), "%04d-%02d-%02d 23:59", y, mo, d);
                 netatmo_time_format(time, text, sizeof(text));
                 assert(!strcmp(text, expected));

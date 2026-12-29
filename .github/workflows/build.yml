@@ -12,7 +12,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Test the decoder
         run: |
           gcc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
@@ -27,7 +27,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: flipperdevices/flipperzero-ufbt-action@v0.1
         with:
           sdk-channel: release
