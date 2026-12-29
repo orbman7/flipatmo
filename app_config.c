@@ -111,154 +111,6 @@ static void config_region_changed(VariableItem* item) {
     if(!config_save(app)) notification_message(app->notifications, &sequence_error);
 }
 
-/* Delete everything older than the setting. */
-static bool prune_now(App* app) {
-    uint8_t days = prune_days[app->prune];
-    if(!days) return true;
-    bool ok = prune_csv(days, true) == 0;
-
-    uint8_t kept = 0;
-    furi_mutex_acquire(app->mutex, FuriWaitForever);
-    uint8_t count = app->co2_cal_count;
-    for(uint8_t i = 0; i < count; ++i) {
-        if(!is_older(app->co2_cal[i].date, days)) app->co2_cal[kept++] = app->co2_cal[i];
-    }
-    app->co2_cal_count = kept;
-    update_all_co2(app);
-    furi_mutex_release(app->mutex);
-    if(kept != count && !co2_cal_save(app)) ok = false;
-    FURI_LOG_I(
-        TAG,
-        "older than %u days deleted, %u calibrations%s",
-        days,
-        count - kept,
-        ok ? "" : ", error");
-    return ok;
-}
-
-/* Called regularly after the start of the app until the old data is deleted.  An old
- * calibration first gets the chance to be repeated: with 7 days it would otherwise
- * be deleted before that is due. */
-void prune_at_start(App* app) {
-    /* A file being read cannot be deleted. */
-    if(!app->prune_pending || app->scan_thread || app->history_busy) return;
-    uint8_t days = prune_days[app->prune];
-    for(uint8_t i = 0; days && i < app->co2_cal_count; ++i) {
-        if(!is_older(app->co2_cal[i].date, days)) continue;
-        calibrate_auto(app, app->co2_cal[i].id);
-        if(app->scan_thread) return; /* goes on after this search */
-    }
-    app->prune_pending = false;
-    if(!prune_now(app)) notification_message(app->notifications, &sequence_error);
-}
-
-/* A question mark means that the shown value is not set yet. */
-static void prune_show(App* app) {
-    uint8_t index = variable_item_get_current_value_index(app->config_prune);
-    char text[12] = "Never";
-    if(prune_days[index]) {
-        snprintf(text, sizeof(text), "%u d%s", prune_days[index], index == app->prune ? "" : "?");
-    }
-    variable_item_set_current_value_text(app->config_prune, text);
-}
-
-static void prune_reset(App* app) {
-    variable_item_set_current_value_index(app->config_prune, app->prune);
-    prune_show(app);
-}
-
-/* "Never" deletes nothing and is set at once.  The others wait for OK, since
- * Left/Right passes through shorter times on the way to longer ones. */
-static void prune_changed(VariableItem* item) {
-    App* app = variable_item_get_context(item);
-    if(variable_item_get_current_value_index(item) == 0 && app->prune) {
-        app->prune = 0;
-        if(!config_save(app)) notification_message(app->notifications, &sequence_error);
-    }
-    prune_show(app);
-}
-
-static void prune_ask(App* app) {
-    uint8_t index = variable_item_get_current_value_index(app->config_prune);
-    if(index == app->prune) return;
-    uint8_t days = prune_days[index];
-    app->prune_all = false;
-    uint32_t files = prune_csv(days, false);
-    uint8_t cals = 0;
-    for(uint8_t i = 0; i < app->co2_cal_count; ++i) {
-        if(is_older(app->co2_cal[i].date, days)) cals++;
-    }
-    snprintf(app->prune_header, sizeof(app->prune_header), "Older than %u days", days);
-    snprintf(
-        app->prune_text,
-        sizeof(app->prune_text),
-        "CSV files: %lu\nCO2 calibrations: %u\nDelete now and at each start?",
-        (unsigned long)files,
-        cals);
-    dialog_ex_set_header(app->prune_dialog, app->prune_header, 64, 4, AlignCenter, AlignTop);
-    dialog_ex_set_text(app->prune_dialog, app->prune_text, 64, 33, AlignCenter, AlignCenter);
-    dialog_ex_set_left_button_text(app->prune_dialog, "Cancel");
-    dialog_ex_set_right_button_text(app->prune_dialog, "Delete");
-    view_dispatcher_switch_to_view(app->dispatcher, ViewIdPrune);
-}
-
-/* All CSV files and CO2 calibrations.  The settings stay. */
-static void history_ask(App* app) {
-    uint32_t files = prune_csv(PRUNE_ALL, false);
-    app->prune_all = true;
-    snprintf(
-        app->prune_text,
-        sizeof(app->prune_text),
-        "CSV files: %lu\nCO2 calibrations: %u\nThis cannot be undone.",
-        (unsigned long)files,
-        app->co2_cal_count);
-    dialog_ex_set_header(app->prune_dialog, "Delete all history?", 64, 4, AlignCenter, AlignTop);
-    dialog_ex_set_text(app->prune_dialog, app->prune_text, 64, 33, AlignCenter, AlignCenter);
-    dialog_ex_set_left_button_text(app->prune_dialog, "Cancel");
-    dialog_ex_set_right_button_text(
-        app->prune_dialog, files || app->co2_cal_count ? "Delete" : NULL);
-    view_dispatcher_switch_to_view(app->dispatcher, ViewIdPrune);
-}
-
-static bool history_delete(App* app) {
-    scan_stop(app); /* a file being read cannot be deleted */
-    /* Nor one being written.  That can take long, so do not wait forever. */
-    if(furi_mutex_acquire(app->sd_mutex, furi_ms_to_ticks(1000)) != FuriStatusOk) return false;
-    uint32_t failed = prune_csv(PRUNE_ALL, true);
-    furi_mutex_release(app->sd_mutex);
-    FURI_LOG_I(TAG, "history deleted, %lu files left", (unsigned long)failed);
-    furi_mutex_acquire(app->mutex, FuriWaitForever);
-    if(!failed) app->csv_rows = 0;
-    app->co2_cal_count = 0;
-    update_all_co2(app);
-    furi_mutex_release(app->mutex);
-    return co2_cal_save(app) && !failed;
-}
-
-void prune_result(DialogExResult result, void* context) {
-    App* app = context;
-    if(app->prune_all && result == DialogExResultRight) {
-        notification_message(
-            app->notifications, history_delete(app) ? &sequence_success : &sequence_error);
-        config_open(app, 0); /* the list of modules can be shorter now */
-        return;
-    } else if(result == DialogExResultRight) {
-        app->prune = variable_item_get_current_value_index(app->config_prune);
-        bool ok = config_save(app);
-        scan_stop(app); /* a file being read cannot be deleted */
-        if(!prune_now(app)) ok = false;
-        notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
-        /* The list of modules can be shorter now; the same one stays selected. */
-        const uint8_t index = variable_item_get_current_value_index(app->config_module);
-        config_open(app, app->indoor_count ? app->indoor_ids[index] : 0);
-        return;
-    } else if(result != DialogExResultLeft) {
-        return;
-    }
-    prune_reset(app);
-    view_dispatcher_switch_to_view(app->dispatcher, ViewIdConfig);
-}
-
 static void config_show_module(App* app) {
     char text[8] = "none";
     if(app->indoor_count) {
@@ -281,7 +133,7 @@ static void config_module_changed(VariableItem* item) {
 /* Offers the indoor modules in the list, starting at the selected one, and other
  * calibrated ones, so that their calibration can be deleted.  With an ID it starts at
  * that one. */
-static void config_modules_reset(App* app, uint32_t id) {
+void config_modules_reset(App* app, uint32_t id) {
     uint8_t current = 0;
     app->indoor_count = 0;
     furi_mutex_acquire(app->mutex, FuriWaitForever);
@@ -319,7 +171,7 @@ void config_open(App* app, uint32_t id) {
     config_modules_reset(app, id);
     config_devices_reset(app);
     config_show_blocked(app, true);
-    prune_reset(app);
+    config_keep_reset(app);
     view_dispatcher_switch_to_view(app->dispatcher, ViewIdConfig);
 }
 
@@ -327,9 +179,9 @@ static void config_enter(void* context, uint32_t index) {
     App* app = context;
     if(index == ConfigItemDevices) config_devices_set(app);
     if(index == ConfigItemBlocked) config_ask_unblock(app);
-    if(index == ConfigItemPrune) prune_ask(app);
-    if(index == ConfigItemHistory) report_open(app);
-    if(index == ConfigItemDelete) history_ask(app);
+    if(index == ConfigItemReport) report_open(app);
+    if(index == ConfigItemKeep) config_keep_set(app);
+    if(index == ConfigItemDeleteAll) config_delete_all(app);
     if(index == ConfigItemAbout) view_dispatcher_switch_to_view(app->dispatcher, ViewIdAbout);
     if(index != ConfigItemCalibrate) return;
     if(app->indoor_count) {
@@ -375,15 +227,12 @@ VariableItemList* config_list_alloc(App* app) {
     item = variable_item_list_add(list, "Screensaver", SAVER_COUNT, config_saver_changed, app);
     variable_item_set_current_value_index(item, app->saver_index);
     config_show_saver(item, app->saver_index);
-    app->config_prune =
-        variable_item_list_add(list, "Purge after", PRUNE_COUNT, prune_changed, app);
-    prune_reset(app);
-    item =
-        variable_item_list_add(list, "History report", REPORT_PERIODS, config_report_changed, app);
-    app->report_period = REPORT_PERIODS - 1; /* all */
+    item = variable_item_list_add(list, "Open report", REPORT_PERIODS, config_report_changed, app);
+    app->report_period = REPORT_PERIODS - 1; /* the longest */
     variable_item_set_current_value_index(item, app->report_period);
     config_report_changed(item);
-    item = variable_item_list_add(list, "Delete history", 1, NULL, app);
+    config_keep_add(app, list);
+    item = variable_item_list_add(list, "Delete all data", 1, NULL, app);
     variable_item_set_current_value_text(item, "OK");
     item = variable_item_list_add(list, "About", 1, NULL, app);
     variable_item_set_current_value_text(item, FAP_VERSION);

@@ -137,11 +137,13 @@ on the keyboard for a space. The name of a base station also stands for its home
 - **CO2 beep**: beeps for each value received at or above that level. On by default.
 - **Screensaver**: starts after 30 seconds, 1 (default) or 2 minutes without a key press, or
   never.
-- **Purge after**: deletes CSV files and calibrations older than this, now and at each start.
-  Off by default.
-- **History report**: choose the period, OK opens the [report](#trends-and-history).
-- **Delete history**: deletes all CSV files and calibrations, but not settings, names and
-  blocked devices.
+- **Open report**: choose the period, from the last 3 hours to the last year, and OK opens the
+  [history report](#trends-and-history).
+- **Keep data**: `Forever` (default), or only the last 7, 30, 90 or 180 days. OK sets it, after a
+  question. The app then deletes older CSV files and CO2 calibrations now, at each start and on each
+  new day. A module whose calibration was deleted shows `raw` again.
+- **Delete all data**: deletes all CSV files and calibrations of all devices, after a question.
+  Settings, names and blocked devices stay.
 
 ### Screensaver
 
@@ -194,7 +196,7 @@ The trends of a **base station** show how reliable its links are: for each modul
 missed answers, both directions together, with the average and the highest share. For a heating
 system, the average demand for heat of its valves comes first. Right shows more modules.
 
-The **history report** covers the period chosen in Config. It starts with an overview; Up/Down
+The **history report** covers the period chosen in Config, one year at most. It starts with an overview; Up/Down
 changes the device and Right/Left the page: records and strongest signal, then the highest,
 average and lowest value of each kind and when they were received, missed answers, and the CO2
 calibration.

@@ -17,6 +17,7 @@ App(
         "app_block.c",
         "app_calibration.c",
         "app_config.c",
+        "app_data.c",
         "app_screens.c",
         "app_history.c",
         "app_saver.c",

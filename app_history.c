@@ -4,11 +4,11 @@
 #define REPORT_DAYS 366 /* including today */
 
 const ReportPeriod report_periods[REPORT_PERIODS] = {
-    {"3h", 3},
-    {"6h", 6},
-    {"24h", 24},
-    {"7d", 7 * 24},
-    {"All", 0},
+    {"3 h", 3},
+    {"6 h", 6},
+    {"24 h", 24},
+    {"7 days", 7 * 24},
+    {"1 year", 0},
 };
 
 static void report_line(const char* line, void* context) {

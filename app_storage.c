@@ -13,7 +13,7 @@
 #define CONFIG_VERSION 1
 #define CONFIG_TEMP    "Temperature"
 #define CONFIG_REGION  "Region"
-#define CONFIG_PRUNE   "Prune days"
+#define CONFIG_PRUNE   "Prune days" /* "Keep data" */
 #define CONFIG_ALERT   "CO2 alert ppm"
 #define CONFIG_BEEP    "CO2 beep"
 #define CONFIG_SAVER   "Screensaver seconds"
@@ -103,9 +103,7 @@ void config_load(App* app) {
         flipper_format_rewind(file);
         uint32_t days = 0;
         if(flipper_format_read_uint32(file, CONFIG_PRUNE, &days, 1)) {
-            for(uint8_t i = 0; i < PRUNE_COUNT; ++i) {
-                if(prune_days[i] == days) app->prune = i;
-            }
+            if(keep_days_valid(days)) app->keep_days = days;
         }
         flipper_format_rewind(file);
         uint32_t ppm = 0;
@@ -149,7 +147,7 @@ bool config_save(const App* app) {
         CONFIG_VERSION,
         app->fahrenheit ? "F" : "C",
         app->region_us ? "US" : "EU",
-        prune_days[app->prune],
+        app->keep_days,
         app->co2_alert,
         app->co2_beep ? "true" : "false",
         saver_seconds[app->saver_index],
@@ -384,7 +382,7 @@ void csv_feed(
 
 /* CSV files older than this many days: count them, or delete them and return
  * how many could not be deleted.  Other files are never touched. */
-uint32_t prune_csv(uint8_t days, bool delete) {
+uint32_t csv_old_files(uint8_t days, bool delete) {
     uint32_t dates[16];
     uint32_t total = 0;
     uint32_t failed = 0;
@@ -401,7 +399,7 @@ uint32_t prune_csv(uint8_t days, bool delete) {
                   storage_dir_read(dir, &info, name, sizeof(name))) {
                 uint32_t date = netatmo_csv_date(name);
                 if(file_info_is_dir(&info) || !date) continue;
-                if(days != PRUNE_ALL && !is_older(date, days)) continue;
+                if(days != DATA_ALL && !is_older(date, days)) continue;
                 if(delete) dates[found++] = date;
                 total++;
             }

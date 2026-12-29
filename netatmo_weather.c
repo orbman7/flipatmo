@@ -74,7 +74,7 @@ static void tick_event_callback(void* context) {
     App* app = context;
     scan_finish(app);
     history_finish(app);
-    prune_at_start(app);
+    data_delete_daily(app);
     arrange_sensors(app);
     if(app->trend) trend_update(app);
     saver_update(app);
@@ -189,7 +189,7 @@ static App* app_alloc(void) {
     view_set_previous_callback(number_input_get_view(app->calibrate_number), calibrate_back);
     app->calibrate_dialog = dialog_alloc(app, calibrate_result);
     view_set_previous_callback(dialog_ex_get_view(app->calibrate_dialog), calibrate_back);
-    app->prune_dialog = dialog_alloc(app, prune_result);
+    app->data_dialog = dialog_alloc(app, data_result);
     app->quit_dialog = quit_dialog_alloc(app);
     app->ask_dialog = dialog_alloc(app, ask_result);
     app->view_device = create_view(app, draw_device, device_input_callback);
@@ -214,7 +214,7 @@ static App* app_alloc(void) {
     view_dispatcher_add_view(app->dispatcher, ViewIdCalibrateMenu, app->view_calibrate);
     view_dispatcher_add_view(
         app->dispatcher, ViewIdCalibrateNumber, number_input_get_view(app->calibrate_number));
-    view_dispatcher_add_view(app->dispatcher, ViewIdPrune, dialog_ex_get_view(app->prune_dialog));
+    view_dispatcher_add_view(app->dispatcher, ViewIdData, dialog_ex_get_view(app->data_dialog));
     view_dispatcher_add_view(app->dispatcher, ViewIdQuit, dialog_ex_get_view(app->quit_dialog));
     view_dispatcher_add_view(app->dispatcher, ViewIdClear, dialog_ex_get_view(app->ask_dialog));
     view_dispatcher_add_view(app->dispatcher, ViewIdDevice, app->view_device);
@@ -231,7 +231,6 @@ static App* app_alloc(void) {
     names_load(app);
     app->stream.blocked = app->blocked;
     app->stream.blocked_max = BLOCK_MAX;
-    app->prune_pending = true;
     csv_start(app);
     radio_start(app);
 
@@ -260,7 +259,7 @@ static void app_free(App* app) {
     view_dispatcher_remove_view(app->dispatcher, ViewIdCalibrate);
     view_dispatcher_remove_view(app->dispatcher, ViewIdCalibrateMenu);
     view_dispatcher_remove_view(app->dispatcher, ViewIdCalibrateNumber);
-    view_dispatcher_remove_view(app->dispatcher, ViewIdPrune);
+    view_dispatcher_remove_view(app->dispatcher, ViewIdData);
     view_dispatcher_remove_view(app->dispatcher, ViewIdQuit);
     view_dispatcher_remove_view(app->dispatcher, ViewIdClear);
     view_dispatcher_remove_view(app->dispatcher, ViewIdDevice);
@@ -276,7 +275,7 @@ static void app_free(App* app) {
     view_free(app->view_calibrate);
     number_input_free(app->calibrate_number);
     dialog_ex_free(app->calibrate_dialog);
-    dialog_ex_free(app->prune_dialog);
+    dialog_ex_free(app->data_dialog);
     dialog_ex_free(app->quit_dialog);
     dialog_ex_free(app->ask_dialog);
     view_free(app->view_device);

@@ -75,7 +75,7 @@ typedef enum {
     ViewIdCalibrate,
     ViewIdCalibrateMenu,
     ViewIdCalibrateNumber,
-    ViewIdPrune,
+    ViewIdData,
     ViewIdReport,
     ViewIdTrend,
     ViewIdQuit,
@@ -102,9 +102,9 @@ typedef enum {
     ConfigItemAlert,
     ConfigItemBeep,
     ConfigItemSaver,
-    ConfigItemPrune,
-    ConfigItemHistory,
-    ConfigItemDelete,
+    ConfigItemReport,
+    ConfigItemKeep,
+    ConfigItemDeleteAll,
     ConfigItemAbout,
 } ConfigItem;
 
@@ -168,11 +168,11 @@ typedef struct {
     View* view_trend;
     VariableItemList* config_list;
     VariableItem* config_module; /* CO2 calibration: which module */
-    VariableItem* config_prune;
+    VariableItem* config_keep;
     View* view_calibrate; /* options for one module */
     NumberInput* calibrate_number;
     DialogEx* calibrate_dialog;
-    DialogEx* prune_dialog;
+    DialogEx* data_dialog;
     DialogEx* quit_dialog;
     DialogEx* ask_dialog;
     Ask ask;
@@ -245,11 +245,11 @@ typedef struct {
     bool calibrate_from_detail; /* Back goes there, otherwise to Config */
     char calibrate_header[24];
     char calibrate_text[96];
-    uint8_t prune; /* index in prune_days[] */
-    bool prune_pending; /* at the start, see prune_at_start() */
-    bool prune_all; /* the question is about the whole history */
-    char prune_header[24];
-    char prune_text[96];
+    uint8_t keep_days; /* older data is deleted, 0 = never */
+    uint32_t data_checked; /* date when that was done last */
+    uint8_t data_days; /* the question is about data older than this, or DATA_ALL */
+    char data_header[24];
+    char data_text[128];
 
     volatile bool region_us;
     volatile bool retune; /* tells the receiver thread that the region changed */
@@ -313,10 +313,6 @@ typedef struct {
     volatile bool trend_dirty; /* a new reading of this module was saved */
 } App;
 
-/* Data older than this is deleted; 0 = never. */
-static const uint8_t prune_days[] = {0, 7, 30, 90, 180};
-#define PRUNE_COUNT (sizeof(prune_days) / sizeof(prune_days[0]))
-
 /* The screensaver starts after this time without a key; 0 = never. */
 static const uint8_t saver_seconds[] = {0, 30, 60, 120};
 #define SAVER_COUNT   (sizeof(saver_seconds) / sizeof(saver_seconds[0]))
@@ -345,8 +341,8 @@ void csv_feed(
     const volatile bool* cancel,
     NetatmoLineCallback callback,
     void* context);
-#define PRUNE_ALL 255 /* instead of a number of days; never a setting */
-uint32_t prune_csv(uint8_t days, bool delete);
+#define DATA_ALL 255 /* instead of a number of days; never a setting */
+uint32_t csv_old_files(uint8_t days, bool delete);
 void csv_start(App* app);
 void csv_stop(App* app);
 void csv_append(App* app, RxFrame* frame);
@@ -422,10 +418,19 @@ void config_ask_unblock(App* app);
 
 /* --- app_config.c --- */
 
-void prune_at_start(App* app);
-void prune_result(DialogExResult result, void* context);
+void config_modules_reset(App* app, uint32_t id);
 void config_open(App* app, uint32_t id);
 VariableItemList* config_list_alloc(App* app);
+
+/* --- app_data.c --- */
+
+bool keep_days_valid(uint32_t days);
+void data_delete_daily(App* app);
+void data_result(DialogExResult result, void* context);
+void config_keep_add(App* app, VariableItemList* list);
+void config_keep_reset(App* app);
+void config_keep_set(App* app);
+void config_delete_all(App* app);
 
 /* --- app_screens.c --- */
 
@@ -460,7 +465,7 @@ bool detail_input_callback(InputEvent* event, void* context);
 
 /* --- app_history.c --- */
 
-/* What the report covers, up to now; 0 hours = all */
+/* What the report covers, up to now; 0 hours = a year, the most it can read */
 typedef struct {
     const char* name;
     uint8_t hours;
