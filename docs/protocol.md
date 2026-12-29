@@ -2,7 +2,8 @@
 
 What is known about the sub-GHz radio link between Netatmo base stations and their modules,
 for anyone who wants to write a receiver or to investigate further. It is unofficial, and
-there is no public documentation by Netatmo.
+there is no public documentation by Netatmo. The protocol has no public name: Netatmo only speaks of
+"long-range radio" and says that it developed the protocol itself. [P]
 
 This document was created as part of the [Netatmo Weather app for Flipper Zero](../README.md) and is
 still a **work in progress**: parts may be incomplete or turn out to be wrong.
@@ -50,6 +51,7 @@ Contents: [1 Overview](#1-overview) · [2 Radio](#2-radio-layer) · [3 Frame](#3
 **Chip.** Teardowns of 2016 name a TI CC110L in both the base and the outdoor module, with an
 STM32L in the module and an STM32F103 in the base. [P] The frame below is what this chip family
 does by itself: preamble, 16-bit sync word, length byte, CRC-16. A CC1101 fits well as a receiver.
+So a correct CRC alone does not prove that a frame is from Netatmo. The addresses, slots and data are what makes the protocol.
 
 **Bit rate.** Sources give 97.6, 100 and 117.6 kbit/s. With a CC1101, 100.8 kbit/s was best:
 at 100.4 it lost, and at 101.4 it gained a bit in the long runs of zeros in data frames. Short
@@ -432,8 +434,20 @@ rtl_433 -f 868.95M -s 1024k -R 0 -X 'n=netatmo,m=FSK_PCM,s=10,l=10,r=800,preambl
 | Outdoor module of 2012 with four cells | any recording |
 | Signals at +115 kHz seen by an rtl_433 user | a recording over a wider band |
 
-Probably not Netatmo, although the CRC is right: frames of length `0C` and `14` with `0B` as second or third ID
-byte, no `7D` and another ID pattern. The CRC is common, so other brands can pass it.
+**Not identified:** frames of length `0C` and `14` with a correct CRC, `0B` as second ID byte, no `7D` and another ID
+pattern. After a regular start the data looks random, so it may be encrypted. [G] They could come from one of the products below.
+
+**Related products** that may use the same or a similar radio. None was recorded knowingly:
+
+| Product | Radio in Europe | |
+| --- | --- | --- |
+| Netatmo door and window sensors DTG01 | 868.9-869.1 and 869.7-869.9 MHz, 16 mW, as the thermostat; also Bluetooth | [P] |
+| Bubendorff shutters with the iDiamant gateway | 868.95 MHz, 16 mW; perhaps Bubendorff's own protocol | [P] |
+| Velux Active: climate sensor NXS01, departure switch NXD01 | 863-870 MHz, 15 mW, besides io-homecontrol for the windows | [P] |
+| Vaillant vSMART, Saunier Duval and Bulex MiGo | 868 MHz, 10 mW; users call them rebranded Netatmo thermostats | [P] |
+
+**Not the same:** wireless M-Bus of utility meters has nearly the same radio settings (868.95 MHz, 100 kbit/s, ±50 kHz),
+but another coding and checksum. Legrand and Intuis products "with Netatmo" use 2.4 GHz.
 
 ## 11. Sources
 
@@ -459,6 +473,13 @@ byte, no `7D` and another ID pattern. The CRC is common, so other brands can pas
   [2015](https://fccid.io/N3A-THM01/Test-Report/Test-Report-2590205),
   [2020](https://fccid.io/N3A-THM02/Test-Report/Test-Report-5046454); all [Netatmo filings](https://fccid.io/N3A).
   Schematics and descriptions of operation are not public.
+- Netatmo on its protocol: [help centre](https://helpcenter.netatmo.com/hc/en-us/articles/5603907477266-How-do-the-Relay-and-the-Smart-Thermostat-communicate)
+  (read only as a search result).
+- Related products: [door sensors](http://www.netatmo.com/declaration/dtg),
+  [iDiamant](https://www.manualslib.com/manual/1593174/Bubendorff-Idiamant-With-Netatmo.html?page=10),
+  [Velux Active](https://www.veluxsolutions.com/apps/LPI.nsf/0/24A939C1520BBBCD852582B2004C772E/$file/KIX%20300%20Installation%20instruction.pdf),
+  [Vaillant](https://github.com/john30/ebusd/discussions/832);
+  [wireless M-Bus](https://www.analog.com/en/resources/app-notes/an-0987.html).
 - [Home Assistant](https://github.com/home-assistant/core/blob/dev/homeassistant/components/netatmo/sensor.py): link levels.
 
 No other description of this protocol was found, and none at all for the heating devices.
