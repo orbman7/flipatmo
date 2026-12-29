@@ -236,7 +236,7 @@ static void test_heating(void) {
     memcpy(battery + 21, (const uint8_t[]){0x30, 6, 0, 0xb8, 0x0b, 0xd0, 0x07, 77}, 8);
     assert(netatmo_decode_frame(frame, heating_frame(frame, battery, sizeof(battery)), &r));
     assert(r.battery_mv == 3000 && r.valve.open == NETATMO_OPEN_UNKNOWN);
-    assert(!netatmo_battery_percent_known(&r));
+    assert(!netatmo_kind_info(r.kind)->percent_known);
     assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, sizeof(row)));
     assert(strstr(
         row,
@@ -600,7 +600,7 @@ int main(void) {
                       0x00, 0x00, 0x00, 0x04, 0x22, 0x01, 0xb4, 0x47};
     assert(netatmo_decode_frame(rain, sizeof(rain), &r) && r.kind == NetatmoKindRain);
     assert(r.rain_count == 290 && r.battery_mv == 2313 && r.firmware == 14 && r.link_db == -71);
-    assert(!netatmo_battery_percent_known(&r));
+    assert(!netatmo_kind_info(r.kind)->percent_known);
     assert(netatmo_reading_system(&r) == NetatmoSystemWeather);
     assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -97, line, sizeof(line)));
     assert(!strcmp(

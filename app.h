@@ -20,7 +20,7 @@
 #include "netatmo_protocol.h"
 #include "netatmo_history.h"
 
-#define TAG "NetatmoWeather"
+#define TAG "Flipatmo"
 
 #define CO2_CAL_MAX     8
 #define CO2_SAMPLES     6 /* one comes every 5 minutes or so */
@@ -72,17 +72,15 @@ typedef enum {
     ViewIdMain,
     ViewIdDetail,
     ViewIdConfig,
-    ViewIdCalibrate,
     ViewIdCalibrateMenu,
     ViewIdCalibrateNumber,
-    ViewIdData,
     ViewIdReport,
     ViewIdTrend,
-    ViewIdQuit,
-    ViewIdClear,
+    ViewIdQuestion,
     ViewIdDevice,
     ViewIdName,
     ViewIdAbout,
+    ViewIdCount,
 } ViewId;
 
 /* The questions of ask_open() */
@@ -90,6 +88,7 @@ typedef enum {
     AskClearList,
     AskBlock,
     AskUnblock,
+    AskQuit,
 } Ask;
 
 typedef enum {
@@ -117,7 +116,6 @@ typedef enum {
 } ListReading;
 
 typedef struct {
-    bool used;
     uint32_t first; /* number in the order of the first frames */
     uint8_t place; /* in the polls of its base, from 1; 0 = not known */
     NetatmoReading data; /* merged from all frame types of this sensor */
@@ -126,7 +124,6 @@ typedef struct {
     int16_t rssi; /* dBm, best of the last RSSI_FRAMES frames */
     int16_t rssi_frames[RSSI_FRAMES];
     uint32_t last_seen; /* any frame */
-    uint32_t last_long; /* frame long enough for a full reading */
     uint32_t last_reading; /* full reading; short status frames do not count */
     int32_t clock_offset; /* heating module: seconds ahead of the Flipper, if data.clock is set */
     uint32_t last_co2;
@@ -171,12 +168,12 @@ typedef struct {
     VariableItem* config_keep;
     View* view_calibrate; /* options for one module */
     NumberInput* calibrate_number;
-    DialogEx* calibrate_dialog;
-    DialogEx* data_dialog;
-    DialogEx* quit_dialog;
-    DialogEx* ask_dialog;
+    DialogEx* question; /* one for all questions, see question_open() */
+    DialogExResultCallback question_result; /* of the last one */
+    char question_header[24];
+    char question_text[128];
     Ask ask;
-    char ask_header[24];
+    char name_header[24];
     View* view_device; /* name, remove or block one device */
     TextInput* name_input;
     char name_text[NETATMO_NAME_SIZE]; /* being typed */
@@ -195,7 +192,6 @@ typedef struct {
 
     volatile int32_t last_rssi_dbm;
     volatile bool blink_on;
-    volatile uint8_t rate;
     volatile uint32_t rx_restarts;
 
     FuriThread* rx_thread;
@@ -206,10 +202,8 @@ typedef struct {
     NetatmoStream stream;
     int16_t rssi_history[RSSI_HISTORY];
     uint8_t rssi_pos;
-    bool got_frame;
-    bool got_full_frame;
 
-    Sensor sensors[SENSOR_MAX];
+    Sensor* sensors[SENSOR_MAX]; /* each one allocated when it is received */
     uint8_t sensor_count;
     uint32_t sensors_added; /* since the app started */
     uint8_t selected;
@@ -243,13 +237,9 @@ typedef struct {
     NetatmoCo2Match co2_match; /* for the ppm value being entered */
     uint8_t calibrate_option;
     bool calibrate_from_detail; /* Back goes there, otherwise to Config */
-    char calibrate_header[24];
-    char calibrate_text[96];
     uint8_t keep_days; /* older data is deleted, 0 = never */
     uint32_t data_checked; /* date when that was done last */
     uint8_t data_days; /* the question is about data older than this, or DATA_ALL */
-    char data_header[24];
-    char data_text[128];
 
     volatile bool region_us;
     volatile bool retune; /* tells the receiver thread that the region changed */
@@ -318,8 +308,28 @@ static const uint8_t saver_seconds[] = {0, 30, 60, 120};
 #define SAVER_COUNT   (sizeof(saver_seconds) / sizeof(saver_seconds[0]))
 #define SAVER_DEFAULT 2
 
+/* --- flipatmo.c --- */
+
+/* What Back does on a view, for view_set_previous_callback() */
+uint32_t back_to_main(void* context);
+uint32_t back_to_config(void* context);
+uint32_t back_to_device(void* context);
+uint32_t back_to_calibration(void* context);
+/* A question about question_header and question_text.  A button without a label is left out;
+ * the right one means yes.  Back does not call the result function. */
+void question_set(
+    App* app,
+    const char* no,
+    const char* yes,
+    DialogExResultCallback result,
+    ViewNavigationCallback back);
+void question_open(App* app);
+/* Sound and light, for something that was saved */
+void show_result(App* app, bool ok);
+
 /* --- app_storage.c --- */
 
+void data_move_old(void);
 void config_load(App* app);
 bool config_save(const App* app);
 uint32_t date_today(void);
@@ -351,7 +361,6 @@ void csv_append(App* app, RxFrame* frame);
 
 void radio_start(App* app);
 void radio_stop(App* app);
-const char* radio_rate_name(const App* app); /* e.g. "100.8k" */
 
 /* --- app_sensors.c --- */
 
@@ -395,7 +404,6 @@ void calibrate_low(App* app, uint32_t id, uint32_t raw);
 void calibrate_auto(App* app, uint32_t id);
 const NetatmoCo2Cal* calibration_find(const App* app, uint32_t id);
 void scan_finish(App* app);
-void calibrate_result(DialogExResult result, void* context);
 
 /* --- app_block.c --- */
 
@@ -408,7 +416,6 @@ void format_device(const App* app, uint32_t id, char* out, size_t size);
 void format_device_short(const App* app, uint32_t id, char* out, size_t size);
 TextInput* name_input_alloc(void);
 void ask_open(App* app, Ask ask);
-void ask_result(DialogExResult result, void* context);
 void device_open(App* app);
 void draw_device(Canvas* canvas, void* context);
 bool device_input_callback(InputEvent* event, void* context);
@@ -426,19 +433,39 @@ VariableItemList* config_list_alloc(App* app);
 
 bool keep_days_valid(uint32_t days);
 void data_delete_daily(App* app);
-void data_result(DialogExResult result, void* context);
 void config_keep_add(App* app, VariableItemList* list);
 void config_keep_reset(App* app);
 void config_keep_set(App* app);
 void config_delete_all(App* app);
 
-/* --- app_screens.c --- */
+/* --- app_draw.c --- */
 
 App* app_from_model(void* context);
-void draw_options(Canvas* canvas, const char* const* options, uint8_t count, uint8_t selected);
 void refresh_view(View* view);
+void format_age(uint32_t ticks, char* out, size_t size);
+void format_temp(char* out, size_t size, float celsius, bool fahrenheit);
+const char* wind_dir_cardinal(float deg);
+/* Sets its own font, 4x6; N and W look like M. */
+void draw_tiny(Canvas* canvas, uint8_t x, uint8_t y, Align align, const char* text);
 void draw_fitted(Canvas* canvas, uint8_t x, uint8_t y, uint8_t width, const char* text);
+void draw_bar(Canvas* canvas, const char* title, const char* text, bool old);
+void draw_options(Canvas* canvas, const char* const* options, uint8_t count, uint8_t selected);
+void draw_clock(Canvas* canvas, uint8_t x, uint8_t y);
 void draw_battery(Canvas* canvas, uint8_t x, uint8_t y, uint8_t level);
+void draw_link(Canvas* canvas, uint8_t x, uint8_t y, uint8_t level);
+void draw_direction(Canvas* canvas, uint8_t x, uint8_t text_y, bool to_base);
+void draw_kind(Canvas* canvas, uint8_t x, uint8_t y, NetatmoKind kind, bool large);
+void draw_system(Canvas* canvas, uint8_t x, uint8_t y, NetatmoSystem system, bool large);
+void draw_flame(Canvas* canvas, uint8_t x, uint8_t y);
+void draw_wind_rose(Canvas* canvas, int32_t cx, int32_t cy, int32_t r, int32_t deg);
+
+/* --- app_list.c --- */
+
+void draw_main(Canvas* canvas, void* context);
+bool main_input_callback(InputEvent* event, void* context);
+
+/* --- app_detail.c --- */
+
 /* What a base station polls, by the place in its polls */
 typedef struct {
     NetatmoKind kinds[NETATMO_LINKS_MAX];
@@ -450,20 +477,33 @@ void draw_modules(
     const NetatmoReading* base,
     const BaseModules* modules,
     bool large);
-void draw_system(Canvas* canvas, uint8_t x, uint8_t y, NetatmoSystem system, bool large);
-void draw_kind(Canvas* canvas, uint8_t x, uint8_t y, NetatmoKind kind, bool large);
-void draw_flame(Canvas* canvas, uint8_t x, uint8_t y);
-void draw_direction(Canvas* canvas, uint8_t x, uint8_t text_y, bool to_base);
-void draw_main(Canvas* canvas, void* context);
-/* Tom Thumb 4x6 for compact labels */
-extern const uint8_t u8g2_font_tom_thumb_4x6_tr[];
 void draw_detail(Canvas* canvas, void* context);
-const char* wind_dir_cardinal(float deg);
-void draw_wind_rose(Canvas* canvas, int32_t cx, int32_t cy, int32_t r, int32_t deg);
-bool main_input_callback(InputEvent* event, void* context);
 bool detail_input_callback(InputEvent* event, void* context);
 
 /* --- app_history.c --- */
+
+void history_start(App* app);
+void history_stop(App* app);
+void history_finish(App* app);
+
+typedef struct {
+    const char* title;
+    const char* unit;
+    bool whole; /* shown without decimals */
+    int16_t min_range; /* in tenths, fills the height of a graph: noise should look flat */
+} MetricInfo;
+extern const MetricInfo metric_infos[NetatmoMetricCount];
+const char* metric_unit(NetatmoMetric metric, bool fahrenheit);
+void format_metric(
+    NetatmoMetric metric,
+    int32_t tenths,
+    bool fahrenheit,
+    bool whole,
+    char* out,
+    size_t size);
+void draw_header(Canvas* canvas, const App* app, uint32_t id, NetatmoKind kind, const char* info);
+
+/* --- app_report.c --- */
 
 /* What the report covers, up to now; 0 hours = a year, the most it can read */
 typedef struct {
@@ -476,7 +516,9 @@ void report_open(App* app);
 void report_close(App* app);
 void draw_report(Canvas* canvas, void* context);
 bool report_input_callback(InputEvent* event, void* context);
-void history_finish(App* app);
+
+/* --- app_trend.c --- */
+
 void trend_update(App* app);
 void trend_open(App* app);
 void trend_close(App* app);

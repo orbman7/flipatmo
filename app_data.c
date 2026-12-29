@@ -1,8 +1,6 @@
 /* Config: how long the saved data (CSV files and CO2 calibrations) is kept, and deleting it. */
 #include "app.h"
 
-#include <notification/notification_messages.h>
-
 static bool must_go(const NetatmoCo2Cal* cal, uint8_t days) {
     return days == DATA_ALL || is_older(cal->date, days);
 }
@@ -45,8 +43,7 @@ void data_delete_daily(App* app) {
         if(app->scan_thread) return; /* goes on after this search */
     }
     app->data_checked = today;
-    if(!data_delete(app, app->keep_days))
-        notification_message(app->notifications, &sequence_error);
+    if(!data_delete(app, app->keep_days)) show_result(app, false);
 }
 
 /* --- Keep data: Left/Right chooses, OK sets it --- */
@@ -96,47 +93,7 @@ bool keep_days_valid(uint32_t days) {
 
 /* --- The question before deleting --- */
 
-static void data_ask(App* app, uint8_t days) {
-    const uint32_t files = csv_old_files(days, false); /* one for each day */
-    uint8_t cals = 0;
-    for(uint8_t i = 0; i < app->co2_cal_count; ++i) {
-        if(must_go(&app->co2_cal[i], days)) cals++;
-    }
-    const bool all = days == DATA_ALL;
-    const bool any = files || cals;
-    if(all) {
-        snprintf(app->data_header, sizeof(app->data_header), "Delete all data?");
-    } else {
-        snprintf(app->data_header, sizeof(app->data_header), "Keep only %u days?", days);
-    }
-    if(any) {
-        snprintf(
-            app->data_text,
-            sizeof(app->data_text),
-            "%s%lu day%s of readings,\n%u CO2 calibration%s.%s",
-            all ? "" : "Older data is deleted daily.\nNow: ",
-            (unsigned long)files,
-            files == 1 ? "" : "s",
-            cals,
-            cals == 1 ? "" : "s",
-            all ? "\nThis cannot be undone." : "");
-    } else {
-        snprintf(
-            app->data_text,
-            sizeof(app->data_text),
-            "%s",
-            all ? "There is no saved data." : "Older data is deleted daily.\nNow there is none.");
-    }
-    app->data_days = days;
-    DialogEx* dialog = app->data_dialog;
-    dialog_ex_set_header(dialog, app->data_header, 64, 4, AlignCenter, AlignTop);
-    dialog_ex_set_text(dialog, app->data_text, 64, 33, AlignCenter, AlignCenter);
-    dialog_ex_set_left_button_text(dialog, any || !all ? "Cancel" : "Back");
-    dialog_ex_set_right_button_text(dialog, any ? "Delete" : all ? NULL : "Set");
-    view_dispatcher_switch_to_view(app->dispatcher, ViewIdData);
-}
-
-void data_result(DialogExResult result, void* context) {
+static void data_result(DialogExResult result, void* context) {
     App* app = context;
     if(result == DialogExResultCenter) return;
     if(result == DialogExResultRight) {
@@ -146,11 +103,54 @@ void data_result(DialogExResult result, void* context) {
             ok = config_save(app);
         }
         if(!data_delete(app, app->data_days)) ok = false;
-        notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
+        show_result(app, ok);
         config_modules_reset(app, 0); /* there can be fewer calibrated ones now */
     }
     config_keep_reset(app);
     view_dispatcher_switch_to_view(app->dispatcher, ViewIdConfig);
+}
+
+static void data_ask(App* app, uint8_t days) {
+    const uint32_t files = csv_old_files(days, false); /* one for each day */
+    uint8_t cals = 0;
+    for(uint8_t i = 0; i < app->co2_cal_count; ++i) {
+        if(must_go(&app->co2_cal[i], days)) cals++;
+    }
+    const bool all = days == DATA_ALL;
+    const bool any = files || cals;
+    if(all) {
+        snprintf(app->question_header, sizeof(app->question_header), "Delete all data?");
+    } else {
+        snprintf(app->question_header, sizeof(app->question_header), "Keep only %u days?", days);
+    }
+    if(any) {
+        snprintf(
+            app->question_text,
+            sizeof(app->question_text),
+            "%s%lu day%s of readings,\n%u CO2 calibration%s.%s",
+            all ? "" : "Older data is deleted daily.\nNow: ",
+            (unsigned long)files,
+            files == 1 ? "" : "s",
+            cals,
+            cals == 1 ? "" : "s",
+            all ? "\nThis cannot be undone." : "");
+    } else {
+        snprintf(
+            app->question_text,
+            sizeof(app->question_text),
+            "%s",
+            all ? "There is no saved data." : "Older data is deleted daily.\nNow there is none.");
+    }
+    app->data_days = days;
+    question_set(
+        app,
+        any || !all ? "Cancel" : "Back",
+        any ? "Delete" :
+        all ? NULL :
+              "Set",
+        data_result,
+        back_to_config);
+    question_open(app);
 }
 
 void config_keep_set(App* app) {
@@ -162,7 +162,7 @@ void config_keep_set(App* app) {
     }
     app->keep_days = 0; /* deletes nothing, so there is no question */
     const bool ok = config_save(app);
-    notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
+    show_result(app, ok);
     keep_show(app);
 }
 

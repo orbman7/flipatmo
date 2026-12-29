@@ -58,21 +58,19 @@ const NetatmoCo2Cal* calibration_find(const App* app, uint32_t id) {
     return netatmo_co2_cal_find(app->co2_cal, app->co2_cal_count, id);
 }
 
-/* Shows calibrate_text about the module co2_new.id; without a label there is no button. */
-static void calibrate_fill_dialog(App* app, const char* left, const char* right) {
-    DialogEx* dialog = app->calibrate_dialog;
+static void calibrate_result(DialogExResult result, void* context);
+
+/* Shows question_text about the module co2_new.id. */
+static void calibrate_question(App* app, const char* no, const char* yes) {
     char device[NETATMO_NAME_SIZE];
     format_device(app, app->co2_new.id, device, sizeof(device));
-    snprintf(app->calibrate_header, sizeof(app->calibrate_header), "CO2 %s", device);
-    dialog_ex_set_header(dialog, app->calibrate_header, 64, 4, AlignCenter, AlignTop);
-    dialog_ex_set_text(dialog, app->calibrate_text, 64, 33, AlignCenter, AlignCenter);
-    dialog_ex_set_left_button_text(dialog, left);
-    dialog_ex_set_right_button_text(dialog, right);
+    snprintf(app->question_header, sizeof(app->question_header), "CO2 %s", device);
+    question_set(app, no, yes, calibrate_result, back_to_calibration);
 }
 
-static void calibrate_show(App* app, const char* left, const char* right) {
-    calibrate_fill_dialog(app, left, right);
-    view_dispatcher_switch_to_view(app->dispatcher, ViewIdCalibrate);
+static void calibrate_show(App* app, const char* no, const char* yes) {
+    calibrate_question(app, no, yes);
+    question_open(app);
 }
 
 /* Take the lowest recent CO2 level of a module as fresh air: from the CSV files of
@@ -80,6 +78,7 @@ static void calibrate_show(App* app, const char* left, const char* right) {
  * above fresh air by the current calibration: the room was not aired then.  A
  * new module has nothing to judge by, so the question asks for it. */
 static void calibrate_answer(App* app, uint32_t id, uint32_t raw) {
+    if(app->question_result != calibrate_result) return; /* it was left, and another is shown */
     furi_mutex_acquire(app->mutex, FuriWaitForever);
     const Sensor* sensor = sensor_find(app, id);
     if(!raw && sensor && (sensor->data.fields & NetatmoFieldCo2)) raw = sensor->data.co2_raw;
@@ -98,21 +97,21 @@ static void calibrate_answer(App* app, uint32_t id, uint32_t raw) {
     if(!allowed) app->co2_new.raw = 0;
     if(!raw) {
         snprintf(
-            app->calibrate_text,
-            sizeof(app->calibrate_text),
+            app->question_text,
+            sizeof(app->question_text),
             "Calibrated: %s\nNo CO2 value received yet",
             last);
     } else if(!ppm) {
         snprintf(
-            app->calibrate_text,
-            sizeof(app->calibrate_text),
+            app->question_text,
+            sizeof(app->question_text),
             "Calibrated: %s\nWas this room well aired\nin the last %u days?",
             last,
             CO2_CAL_DAYS);
     } else {
         snprintf(
-            app->calibrate_text,
-            sizeof(app->calibrate_text),
+            app->question_text,
+            sizeof(app->question_text),
             allowed ? "Calibrated: %s\nLowest in %u days: %u ppm\nSet it to %u (fresh air)?" :
                       "Calibrated: %s\nLowest in %u days: %u ppm\nToo high, air the room first",
             last,
@@ -120,7 +119,7 @@ static void calibrate_answer(App* app, uint32_t id, uint32_t raw) {
             ppm,
             NETATMO_FRESH_AIR_PPM);
     }
-    calibrate_fill_dialog(app, "Back", allowed ? "Set" : NULL); /* it may have been left */
+    calibrate_question(app, "Back", allowed ? "Set" : NULL);
 }
 
 /* The answer follows when the files have been searched. */
@@ -128,8 +127,8 @@ static void calibrate_ask_fresh(App* app, uint32_t id) {
     app->co2_new = (NetatmoCo2Cal){.id = id};
     app->co2_delete = false;
     snprintf(
-        app->calibrate_text,
-        sizeof(app->calibrate_text),
+        app->question_text,
+        sizeof(app->question_text),
         "Searching the readings\nof the last %u days...",
         CO2_CAL_DAYS);
     scan_start(app, id, 0, CO2_CAL_DAYS - 1, false);
@@ -242,7 +241,7 @@ void scan_finish(App* app) {
 
 static void calibrate_set(App* app) {
     bool ok = calibration_store(app, app->co2_new);
-    notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
+    show_result(app, ok);
 }
 
 static void calibrate_ask_delete(App* app) {
@@ -252,8 +251,8 @@ static void calibrate_ask_delete(App* app) {
     char date[16];
     format_date(cal->date, date, sizeof(date));
     snprintf(
-        app->calibrate_text,
-        sizeof(app->calibrate_text),
+        app->question_text,
+        sizeof(app->question_text),
         "Delete the calibration of\n%s (%u ppm)?\nThen only raw is shown.",
         date,
         cal->ppm);
@@ -272,8 +271,8 @@ static void calibrate_number_result(void* context, int32_t number) {
     int spread = netatmo_co2_ppm(&app->co2_new, app->co2_match.lowest) -
                  netatmo_co2_ppm(&app->co2_new, app->co2_match.highest);
     snprintf(
-        app->calibrate_text,
-        sizeof(app->calibrate_text),
+        app->question_text,
+        sizeof(app->question_text),
         "Netatmo: %u ppm\nThis app: %s\n%s",
         app->co2_new.ppm,
         now,
@@ -290,8 +289,8 @@ static void calibrate_ask_number(App* app) {
     furi_mutex_release(app->mutex);
     if(!found) {
         snprintf(
-            app->calibrate_text,
-            sizeof(app->calibrate_text),
+            app->question_text,
+            sizeof(app->question_text),
             "No recent CO2 reading.\nKeep the app open for a\nfew minutes and try again.");
         calibrate_show(app, "Back", NULL);
         return;
@@ -307,8 +306,10 @@ enum {
     CalibrateNumber,
     CalibrateDelete, /* only with a calibration */
 };
+#define TO_TEXT_(x) #x
+#define TO_TEXT(x)  TO_TEXT_(x)
 static const char* const calibrate_options[] = {
-    "Fresh air (430 ppm)",
+    "Fresh air (" TO_TEXT(NETATMO_FRESH_AIR_PPM) " ppm)",
     "Enter ppm value",
     "Delete calibration"};
 
@@ -339,18 +340,16 @@ void draw_calibrate(Canvas* canvas, void* context) {
 
     char line[40];
     snprintf(line, sizeof(line), "CO2 %s", device);
-    canvas_draw_str(canvas, 2, 10, line);
-    canvas_draw_line(canvas, 0, 12, 127, 12);
-    canvas_set_font(canvas, FontSecondary);
+    draw_bar(canvas, line, "", false);
     if(found) {
         char date[16];
         format_date(cal.date, date, sizeof(date));
         snprintf(line, sizeof(line), "Calibrated: %s", date);
-        canvas_draw_str(canvas, 2, 22, line);
+        canvas_draw_str(canvas, 2, 19, line);
         snprintf(line, sizeof(line), "%u ppm at raw %lu", cal.ppm, (unsigned long)cal.raw);
-        canvas_draw_str(canvas, 2, 31, line);
+        canvas_draw_str(canvas, 2, 29, line);
     } else {
-        canvas_draw_str(canvas, 2, 26, "Not calibrated yet");
+        canvas_draw_str(canvas, 2, 24, "Not calibrated yet");
     }
     draw_options(canvas, calibrate_options, found ? 3 : 2, selected);
 }
@@ -396,10 +395,10 @@ static void calibrate_delete(App* app) {
     update_all_co2(app);
     furi_mutex_release(app->mutex);
     bool ok = co2_cal_save(app);
-    notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
+    show_result(app, ok);
 }
 
-void calibrate_result(DialogExResult result, void* context) {
+static void calibrate_result(DialogExResult result, void* context) {
     App* app = context;
     if(result == DialogExResultCenter) return;
     if(result == DialogExResultRight) {

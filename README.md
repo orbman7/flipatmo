@@ -1,10 +1,17 @@
-# Netatmo Weather for Flipper Zero
+# Flipatmo
 
-![App icon](icon.png)
+[![Build](https://github.com/orbman7/flipatmo/actions/workflows/build.yml/badge.svg)](https://github.com/orbman7/flipatmo/actions/workflows/build.yml)
 
-An unofficial app that receives the modules of a **Netatmo Weather Station** with the Flipper's
-internal radio, without the internet, an account or extra hardware. It only listens and never
-transmits.
+An unofficial **Flipper Zero** app that receives the modules of a **Netatmo** weather station or
+heating system with the Flipper's internal radio, without the internet, an account or extra
+hardware. It only listens and never transmits.
+
+<img src="screenshots/ss0.png" width="256" alt="List of the devices">
+<img src="screenshots/ss1.png" width="256" alt="Details of a module">
+<img src="screenshots/ss2.png" width="256" alt="Trends of 24 hours">
+<img src="screenshots/ss3.png" width="256" alt="Screensaver">
+<img src="screenshots/ss4.png" width="256" alt="CO2 overview">
+<img src="screenshots/ss5.png" width="256" alt="Locate module">
 
 - Shows **temperature, humidity, CO2 and wind**, with battery and link of each module.
 - Saves the readings as **CSV files**, and shows **trends** and a **history report** from them.
@@ -36,9 +43,12 @@ Tested with Unleashed 098 and one station with an outdoor and two indoor modules
 ## Usage
 
 Copy the `.fap` file from
-[Releases](https://github.com/orbman7/flipper-netatmo-weather/releases) (for the official
+[Releases](https://github.com/orbman7/flipatmo/releases) (for the official
 firmware and Unleashed) to `apps/Sub-GHz/` on the SD card. For other firmware, [build it
 yourself](#build-and-test).
+
+Up to version 1.4 the app was called *Netatmo Weather*. Delete the old `netatmo_weather.fap`;
+readings and settings are taken over at the first start.
 
 Devices appear in the list by themselves, also those of neighbours, unless you [choose which
 ones](#choose-the-devices). Until its first reading
@@ -173,7 +183,7 @@ recent one, the screensaver ends.
 
 ### Saved readings
 
-Each reading is a row in the CSV file of the day, in `/ext/apps_data/netatmo_weather/` on the SD
+Each reading is a row in the CSV file of the day, in `/ext/apps_data/flipatmo/` on the SD
 card. The first line of the file names the columns. Two kinds of devices send too often to save
 everything:
 
@@ -254,7 +264,7 @@ gcc -std=gnu11 -Wall -Wextra -Werror -O1 -o /tmp/test_history \
     netatmo_history.c netatmo_protocol.c tests/test_history.c -lm && /tmp/test_history
 ```
 
-`netatmo_*` files other than `netatmo_weather.c` do not depend on the Flipper. `log info` on the
+The `netatmo_*` files do not depend on the Flipper. `log info` on the
 USB command line shows received frames as hex.
 
 ## Credits and license

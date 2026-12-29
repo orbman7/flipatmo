@@ -1,0 +1,33 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the decoder
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+              -o /tmp/test_protocol netatmo_protocol.c tests/test_protocol.c -lm
+          /tmp/test_protocol
+      - name: Test the history
+        run: |
+          gcc -std=gnu11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+              -o /tmp/test_history netatmo_history.c netatmo_protocol.c tests/test_history.c -lm
+          /tmp/test_history
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: flipperdevices/flipperzero-ufbt-action@v0.1
+        with:
+          sdk-channel: release

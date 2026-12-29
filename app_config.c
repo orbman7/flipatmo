@@ -1,13 +1,26 @@
-/* Config screen, and deleting old data. */
+/* Config screen */
 #include "app.h"
 
-#include <notification/notification_messages.h>
+static void config_store(App* app) {
+    if(!config_save(app)) show_result(app, false);
+}
+
+/* An item with two values: the first one is false. */
+static bool config_show_switch(VariableItem* item, bool on, const char* no, const char* yes) {
+    variable_item_set_current_value_index(item, on ? 1 : 0);
+    variable_item_set_current_value_text(item, on ? yes : no);
+    return on;
+}
+
+/* After a change by the user; returns the new value. */
+static bool config_switched(VariableItem* item, const char* no, const char* yes) {
+    return config_show_switch(item, variable_item_get_current_value_index(item) == 1, no, yes);
+}
 
 static void config_temp_changed(VariableItem* item) {
     App* app = variable_item_get_context(item);
-    app->fahrenheit = variable_item_get_current_value_index(item) == 1;
-    variable_item_set_current_value_text(item, app->fahrenheit ? "F" : "C");
-    if(!config_save(app)) notification_message(app->notifications, &sequence_error);
+    app->fahrenheit = config_switched(item, "C", "F");
+    config_store(app);
 }
 
 static void config_show_alert(VariableItem* item, uint16_t ppm) {
@@ -20,14 +33,13 @@ static void config_alert_changed(VariableItem* item) {
     App* app = variable_item_get_context(item);
     app->co2_alert = CO2_ALERT_MIN + variable_item_get_current_value_index(item) * CO2_ALERT_STEP;
     config_show_alert(item, app->co2_alert);
-    if(!config_save(app)) notification_message(app->notifications, &sequence_error);
+    config_store(app);
 }
 
 static void config_beep_changed(VariableItem* item) {
     App* app = variable_item_get_context(item);
-    app->co2_beep = variable_item_get_current_value_index(item) == 1;
-    variable_item_set_current_value_text(item, app->co2_beep ? "On" : "Off");
-    if(!config_save(app)) notification_message(app->notifications, &sequence_error);
+    app->co2_beep = config_switched(item, "Off", "On");
+    config_store(app);
 }
 
 static void config_show_saver(VariableItem* item, uint8_t index) {
@@ -39,19 +51,18 @@ static void config_saver_changed(VariableItem* item) {
     App* app = variable_item_get_context(item);
     app->saver_index = variable_item_get_current_value_index(item);
     config_show_saver(item, app->saver_index);
-    if(!config_save(app)) notification_message(app->notifications, &sequence_error);
+    config_store(app);
 }
 
 static void config_bases_changed(VariableItem* item) {
     App* app = variable_item_get_context(item);
-    app->hide_bases = variable_item_get_current_value_index(item) == 1;
-    variable_item_set_current_value_text(item, app->hide_bases ? "On" : "Off");
+    app->hide_bases = config_switched(item, "Off", "On");
     /* Only this thread changes the list. */
     for(uint8_t i = app->sensor_count; app->hide_bases && i > 0; --i) {
-        const NetatmoReading* data = &app->sensors[i - 1].data;
+        const NetatmoReading* data = &app->sensors[i - 1]->data;
         if(data->kind == NetatmoKindBase) remove_device(app, data->id);
     }
-    if(!config_save(app)) notification_message(app->notifications, &sequence_error);
+    config_store(app);
 }
 
 /* --- Devices: all, one home or one device --- */
@@ -94,7 +105,7 @@ static void config_devices_reset(App* app) {
         target_add(app, app->only);
     }
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        const uint32_t id = app->sensors[i].data.id;
+        const uint32_t id = app->sensors[i]->data.id;
         if(netatmo_home(id)) target_add(app, netatmo_home(id));
         target_add(app, id);
     }
@@ -105,10 +116,9 @@ static void config_devices_reset(App* app) {
 
 static void config_region_changed(VariableItem* item) {
     App* app = variable_item_get_context(item);
-    app->region_us = variable_item_get_current_value_index(item) == 1;
+    app->region_us = config_switched(item, "EU 868", "US 916");
     app->retune = true;
-    variable_item_set_current_value_text(item, app->region_us ? "US 916" : "EU 868");
-    if(!config_save(app)) notification_message(app->notifications, &sequence_error);
+    config_store(app);
 }
 
 static void config_show_module(App* app) {
@@ -138,9 +148,9 @@ void config_modules_reset(App* app, uint32_t id) {
     app->indoor_count = 0;
     furi_mutex_acquire(app->mutex, FuriWaitForever);
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        if(app->sensors[i].data.kind != NetatmoKindIndoor) continue;
+        if(app->sensors[i]->data.kind != NetatmoKindIndoor) continue;
         if(i == app->selected) current = app->indoor_count;
-        app->indoor_ids[app->indoor_count++] = app->sensors[i].data.id;
+        app->indoor_ids[app->indoor_count++] = app->sensors[i]->data.id;
     }
     for(uint8_t i = 0; i < app->co2_cal_count; ++i) {
         if(!is_shown(app, app->co2_cal[i].id)) continue;
@@ -162,7 +172,7 @@ static void config_devices_set(App* app) {
     const uint32_t id = app->targets[variable_item_get_current_value_index(app->config_devices)];
     if(id == app->only) return;
     const bool ok = only_set(app, id);
-    notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
+    show_result(app, ok);
     config_show_devices(app);
     config_modules_reset(app, 0);
 }
@@ -190,27 +200,19 @@ static void config_enter(void* context, uint32_t index) {
             app->indoor_ids[variable_item_get_current_value_index(app->config_module)],
             false);
     } else {
-        notification_message(app->notifications, &sequence_error);
+        show_result(app, false);
     }
-}
-
-static uint32_t config_back(void* context) {
-    UNUSED(context);
-    return ViewIdMain;
 }
 
 VariableItemList* config_list_alloc(App* app) {
     VariableItemList* list = variable_item_list_alloc();
     VariableItem* item = variable_item_list_add(list, "Temperature", 2, config_temp_changed, app);
-    variable_item_set_current_value_index(item, app->fahrenheit ? 1 : 0);
-    variable_item_set_current_value_text(item, app->fahrenheit ? "F" : "C");
+    config_show_switch(item, app->fahrenheit, "C", "F");
     item = variable_item_list_add(list, "Frequency", 2, config_region_changed, app);
-    variable_item_set_current_value_index(item, app->region_us ? 1 : 0);
-    variable_item_set_current_value_text(item, app->region_us ? "US 916" : "EU 868");
+    config_show_switch(item, app->region_us, "EU 868", "US 916");
     app->config_devices = variable_item_list_add(list, "Devices", 1, config_devices_changed, app);
     item = variable_item_list_add(list, "Hide bases", 2, config_bases_changed, app);
-    variable_item_set_current_value_index(item, app->hide_bases ? 1 : 0);
-    variable_item_set_current_value_text(item, app->hide_bases ? "On" : "Off");
+    config_show_switch(item, app->hide_bases, "Off", "On");
     app->config_blocked = variable_item_list_add(list, "Blocked", 1, config_blocked_changed, app);
     app->config_module = variable_item_list_add(list, "CO2 calib.", 1, config_module_changed, app);
     item = variable_item_list_add(
@@ -222,8 +224,7 @@ VariableItemList* config_list_alloc(App* app) {
     variable_item_set_current_value_index(item, (app->co2_alert - CO2_ALERT_MIN) / CO2_ALERT_STEP);
     config_show_alert(item, app->co2_alert);
     item = variable_item_list_add(list, "CO2 beep", 2, config_beep_changed, app);
-    variable_item_set_current_value_index(item, app->co2_beep ? 1 : 0);
-    variable_item_set_current_value_text(item, app->co2_beep ? "On" : "Off");
+    config_show_switch(item, app->co2_beep, "Off", "On");
     item = variable_item_list_add(list, "Screensaver", SAVER_COUNT, config_saver_changed, app);
     variable_item_set_current_value_index(item, app->saver_index);
     config_show_saver(item, app->saver_index);
@@ -237,6 +238,6 @@ VariableItemList* config_list_alloc(App* app) {
     item = variable_item_list_add(list, "About", 1, NULL, app);
     variable_item_set_current_value_text(item, FAP_VERSION);
     variable_item_list_set_enter_callback(list, config_enter, app);
-    view_set_previous_callback(variable_item_list_get_view(list), config_back);
+    view_set_previous_callback(variable_item_list_get_view(list), back_to_main);
     return list;
 }

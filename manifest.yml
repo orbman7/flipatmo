@@ -1,10 +1,18 @@
 # TODO before submitting to the App Catalog: set commit_sha to the commit of the
-# release, and add screenshots.
+# release.
 sourcecode:
   type: git
   location:
-    origin: https://github.com/orbman7/flipper-netatmo-weather.git
+    origin: https://github.com/orbman7/flipatmo.git
     commit_sha: "0000000000000000000000000000000000000000"
-short_description: Receive Netatmo weather station modules (869.0 MHz)
+short_description: Unofficial receiver for Netatmo weather and heating modules
 description: "@docs/description.md"
 changelog: "@docs/changelog.md"
+screenshots:
+  - screenshots/ss0.png
+  - screenshots/ss1.png
+  - screenshots/ss2.png
+  - screenshots/ss3.png
+  - screenshots/ss4.png
+  - screenshots/ss5.png
+  - screenshots/ss6.png

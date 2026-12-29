@@ -135,14 +135,8 @@ static uint32_t parse_clock(const char* text) {
     uint8_t frame[NETATMO_FRAME_MAX];
     size_t digits = 0;
     for(pos += 6; digits < sizeof(frame) * 2; ++pos, ++digits) {
-        uint8_t digit;
-        if(*pos >= '0' && *pos <= '9') {
-            digit = *pos - '0';
-        } else if(*pos >= 'A' && *pos <= 'F') {
-            digit = *pos - 'A' + 10;
-        } else {
-            break;
-        }
+        const uint8_t digit = netatmo_hex_digit(*pos);
+        if(digit == NETATMO_NO_DIGIT) break;
         frame[digits / 2] = digits % 2 ? frame[digits / 2] | digit : digit << 4;
     }
     return netatmo_frame_clock(frame, digits / 2);
@@ -155,15 +149,8 @@ bool netatmo_record_parse(const char* line, NetatmoRecord* record) {
 
     const char* pos = line + 20;
     for(uint8_t i = 0; i < 8; ++i) {
-        char c = *pos++;
-        uint8_t digit;
-        if(c >= '0' && c <= '9') {
-            digit = c - '0';
-        } else if(c >= 'A' && c <= 'F') {
-            digit = c - 'A' + 10;
-        } else {
-            return false;
-        }
+        const uint8_t digit = netatmo_hex_digit(*pos++);
+        if(digit == NETATMO_NO_DIGIT) return false;
         record->id = record->id << 4 | digit;
     }
     if(*pos++ != ',') return false;
@@ -172,7 +159,7 @@ bool netatmo_record_parse(const char* line, NetatmoRecord* record) {
     if(!end) return false;
     record->kind = NetatmoKindOther;
     for(uint8_t kind = 0; kind <= NetatmoKindOther; ++kind) {
-        const char* name = netatmo_kind_name((NetatmoKind)kind);
+        const char* name = netatmo_kind_info((NetatmoKind)kind)->name;
         if(strlen(name) == (size_t)(end - pos) && !strncmp(name, pos, end - pos)) {
             record->kind = (NetatmoKind)kind;
         }
@@ -257,7 +244,7 @@ void netatmo_lines_feed(
     }
 }
 
-/* The files come in any order, so the first time of a value is searched, too. */
+/* Rows are out of order if the clock was changed, so the first time of a value is searched, too. */
 static void stats_add(NetatmoStats* stats, int32_t value, uint32_t time) {
     if(!stats->count || value < stats->min || (value == stats->min && time < stats->min_time)) {
         stats->min = value;
@@ -463,7 +450,7 @@ static void
     /* A base and its modules have the same station byte; the last byte is the module number.
      * The first row of a module can come later, so it gets its entry now, if there is room.
      * Without any row it is removed at the end. */
-    const uint32_t id = 0x01009100 | (links->base_id & 0x00ff0000) | number;
+    const uint32_t id = netatmo_module_id(links->base_id, number);
     NetatmoReportModule* module = report_find(links->report, id);
     if(!module && links->report->count < NETATMO_REPORT_MAX) {
         module = report_entry(links->report, id);
@@ -477,7 +464,7 @@ void netatmo_report_add(NetatmoReport* report, const NetatmoRecord* record) {
         report->full = true;
         return;
     }
-    /* The files come in any order.  An undocumented frame says nothing about the kind of a
+    /* Rows can be out of order, see above.  An undocumented frame says nothing about the kind of a
      * known module. */
     const bool latest = record->time >= module->last;
     if(!module->records ||
@@ -521,7 +508,7 @@ void netatmo_trend_init(NetatmoTrend* trend, uint32_t id, uint32_t start, uint32
 }
 
 bool netatmo_trend_is_base(const NetatmoTrend* trend) {
-    return (trend->id & 0xFF00FFFF) == 0x0000907E;
+    return netatmo_is_base(trend->id);
 }
 
 static uint8_t trend_column(const NetatmoTrend* trend, uint32_t time) {
@@ -567,7 +554,7 @@ static void trend_add_heat(NetatmoTrend* trend, const NetatmoRecord* record) {
     NetatmoTrendHeat* heat = &trend->heat;
     const uint8_t number = record->id & 0xff;
     if(record->demand == NETATMO_DEMAND_UNKNOWN || number >= NETATMO_MODULE_MAX) return;
-    if((record->id & 0xFFFFFF00) != (0x01009100 | (trend->id & 0x00FF0000))) return;
+    if(record->id != netatmo_module_id(trend->id, number)) return;
     if(record->time < heat->time || record->time >= trend->start + trend->span) return;
     if(!heat->time) heat->time = record->time;
     heat_advance(trend, record->time);

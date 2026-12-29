@@ -1,6 +1,6 @@
-# Netatmo Weather
+# Flipatmo
 
-An unofficial receiver for the radio modules of the Netatmo Weather Station (869.0 MHz). It never transmits and needs no extra hardware.
+An unofficial receiver for the radio modules of Netatmo weather stations and heating systems (869.0 MHz). It never transmits and needs no extra hardware.
 
 - Outdoor module: temperature, humidity, battery.
 - Additional indoor modules: the same and, after a calibration, estimated CO2.
@@ -20,4 +20,4 @@ Controls:
 - OK: details. Right on the details: trends, where OK changes the time.
 - Hold OK: clear the list, or, on the details, open the menu of the device: show only this one or its home, name, remove or block it.
 
-The base station's own readings are sent over Wi-Fi and cannot be received.
+The base station's own readings are sent over Wi-Fi and cannot be received. Not affiliated with Netatmo.

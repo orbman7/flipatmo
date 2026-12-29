@@ -17,7 +17,7 @@ bool is_shown(const App* app, uint32_t id) {
 bool only_set(App* app, uint32_t id) {
     app->only = id;
     for(uint8_t i = app->sensor_count; i > 0; --i) {
-        const uint32_t other = app->sensors[i - 1].data.id;
+        const uint32_t other = app->sensors[i - 1]->data.id;
         if(!is_shown(app, other)) remove_device(app, other);
     }
     refresh_view(app->view_main);
@@ -98,7 +98,7 @@ static bool name_store(App* app, uint32_t id, const char* name) {
 static void name_entered(void* context) {
     App* app = context;
     bool ok = name_store(app, app->device_id, app->name_text);
-    notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
+    show_result(app, ok);
     refresh_view(app->view_detail);
     view_dispatcher_switch_to_view(app->dispatcher, ViewIdDetail);
 }
@@ -107,9 +107,9 @@ static void name_open(App* app) {
     const char* name = device_name(app, app->device_id);
     snprintf(app->name_text, sizeof(app->name_text), "%s", name ? name : "");
     snprintf(
-        app->ask_header, sizeof(app->ask_header), "Name of %08lX", (unsigned long)app->device_id);
+        app->name_header, sizeof(app->name_header), "Name of %08lX", (unsigned long)app->device_id);
     text_input_reset(app->name_input);
-    text_input_set_header_text(app->name_input, app->ask_header);
+    text_input_set_header_text(app->name_input, app->name_header);
     text_input_set_result_callback(
         app->name_input, name_entered, app, app->name_text, sizeof(app->name_text), false);
     view_dispatcher_switch_to_view(app->dispatcher, ViewIdName);
@@ -117,27 +117,15 @@ static void name_open(App* app) {
 
 /* --- Questions --- */
 
-static uint32_t back_to_main(void* context) {
-    UNUSED(context);
-    return ViewIdMain;
-}
-
-static uint32_t back_to_device(void* context) {
-    UNUSED(context);
-    return ViewIdDevice;
-}
-
-static uint32_t back_to_config(void* context) {
-    UNUSED(context);
-    return ViewIdConfig;
-}
-
-void ask_result(DialogExResult result, void* context) {
+static void ask_result(DialogExResult result, void* context) {
     App* app = context;
     if(result == DialogExResultCenter) return;
     bool yes = result == DialogExResultRight;
     uint32_t view = ViewIdMain;
     switch(app->ask) {
+    case AskQuit:
+        if(yes) view_dispatcher_stop(app->dispatcher);
+        break;
     case AskClearList:
         if(yes) clear_sensors(app);
         break;
@@ -145,7 +133,7 @@ void ask_result(DialogExResult result, void* context) {
         if(yes) {
             bool ok = blocklist_replace(app, 0, app->device_id);
             if(is_blocked(app, app->device_id)) remove_device(app, app->device_id);
-            notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
+            show_result(app, ok);
         } else {
             view = ViewIdDevice;
         }
@@ -153,7 +141,7 @@ void ask_result(DialogExResult result, void* context) {
     case AskUnblock:
         if(yes) {
             bool ok = blocklist_replace(app, app->device_id, 0);
-            notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
+            show_result(app, ok);
             config_open(app, 0);
             return;
         }
@@ -166,40 +154,49 @@ void ask_result(DialogExResult result, void* context) {
 
 void ask_open(App* app, Ask ask) {
     static const struct {
-        const char* header; /* followed by the device and a question mark */
+        const char* header;
         const char* text;
+        const char* no;
         const char* yes;
         ViewNavigationCallback back;
     } asks[] = {
+        [AskQuit] =
+            {"Close the app?",
+             "It only records readings\nwhile it is open.",
+             "Stay",
+             "Close",
+             back_to_main},
         [AskClearList] =
-            {NULL,
+            {"Clear the list?",
              "It fills again with the next\nsignals. Saved data stays.",
+             "Cancel",
              "Clear",
              back_to_main},
         [AskBlock] =
-            {"Block",
+            {"Block %s?",
              "Never shown or saved again,\nuntil unblocked in Config.",
+             "Cancel",
              "Block",
              back_to_device},
-        [AskUnblock] = {"Unblock", "It returns with its next\nsignals.", "Unblock", back_to_config},
+        [AskUnblock] =
+            {"Unblock %s?",
+             "It returns with its next\nsignals.",
+             "Cancel",
+             "Unblock",
+             back_to_config},
     };
     app->ask = ask;
-    if(asks[ask].header) {
-        char device[NETATMO_NAME_SIZE];
-        format_device(app, app->device_id, device, sizeof(device));
-        snprintf(app->ask_header, sizeof(app->ask_header), "%s %s?", asks[ask].header, device);
-    } else {
-        snprintf(app->ask_header, sizeof(app->ask_header), "Clear the list?");
-    }
-    DialogEx* dialog = app->ask_dialog;
-    dialog_ex_set_header(dialog, app->ask_header, 64, 4, AlignCenter, AlignTop);
+    char device[NETATMO_NAME_SIZE];
+    format_device(app, app->device_id, device, sizeof(device));
+    snprintf(app->question_header, sizeof(app->question_header), asks[ask].header, device);
     const bool hidden = ask == AskUnblock && !netatmo_is_chosen(app->only, app->device_id);
-    const char* text = hidden ? "Still hidden by \"Devices\"\nin Config." : asks[ask].text;
-    dialog_ex_set_text(dialog, text, 64, 33, AlignCenter, AlignCenter);
-    dialog_ex_set_left_button_text(dialog, "Cancel");
-    dialog_ex_set_right_button_text(dialog, asks[ask].yes);
-    view_set_previous_callback(dialog_ex_get_view(dialog), asks[ask].back);
-    view_dispatcher_switch_to_view(app->dispatcher, ViewIdClear);
+    snprintf(
+        app->question_text,
+        sizeof(app->question_text),
+        "%s",
+        hidden ? "Still hidden by \"Devices\"\nin Config." : asks[ask].text);
+    question_set(app, asks[ask].no, asks[ask].yes, ask_result, asks[ask].back);
+    question_open(app);
 }
 
 /* --- Menu of the device of the detail page --- */
@@ -241,7 +238,7 @@ static uint8_t device_options(const App* app, bool named, DeviceOption* options)
 
 void device_open(App* app) {
     furi_mutex_acquire(app->mutex, FuriWaitForever);
-    app->device_id = app->selected < app->sensor_count ? app->sensors[app->selected].data.id : 0;
+    app->device_id = app->selected < app->sensor_count ? app->sensors[app->selected]->data.id : 0;
     furi_mutex_release(app->mutex);
     if(!app->device_id) return;
     app->device_option = 0;
@@ -260,13 +257,7 @@ void draw_device(Canvas* canvas, void* context) {
 
     canvas_clear(canvas);
     canvas_set_color(canvas, ColorBlack);
-    canvas_set_font(canvas, FontSecondary);
-    canvas_draw_str_aligned(canvas, 126, 10, AlignRight, AlignBottom, id);
-    uint8_t width = 120 - canvas_string_width(canvas, id);
-    canvas_set_font(canvas, FontPrimary);
-    draw_fitted(canvas, 2, 10, width, device);
-    canvas_draw_line(canvas, 0, 12, 127, 12);
-    canvas_set_font(canvas, FontSecondary);
+    draw_bar(canvas, device, id, false);
 
     const char* const texts[DeviceOptionCount] = {
         [DeviceKeep] = "Keep it",
@@ -309,13 +300,13 @@ bool device_input_callback(InputEvent* event, void* context) {
                               option == DeviceOnlyHome   ? netatmo_home(app->device_id) :
                                                            0;
         const bool ok = only_set(app, only);
-        notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
+        show_result(app, ok);
         view_dispatcher_switch_to_view(app->dispatcher, ViewIdMain);
     } else if(option == DeviceSetName) {
         name_open(app);
     } else if(option == DeviceDeleteName) {
         bool ok = name_store(app, app->device_id, "");
-        notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
+        show_result(app, ok);
         app->device_option--; /* there is nothing to delete now */
         refresh_view(app->view_device);
     } else if(option == DeviceRemove) {

@@ -49,7 +49,27 @@ typedef enum {
     NetatmoKindThermostat, /* NATherm1, probably; only its target and battery are known */
     NetatmoKindRain, /* NAModule3: rain gauge; the meaning of its count is not sure */
     NetatmoKindOther, /* valid CRC, undocumented payload */
+    NETATMO_KIND_COUNT,
 } NetatmoKind;
+
+/* A base polls the modules of one system. */
+typedef enum {
+    NetatmoSystemUnknown = 0,
+    NetatmoSystemWeather,
+    NetatmoSystemHeating,
+} NetatmoSystem;
+
+/* What is known about a type of device.  A new type needs a line in netatmo_kind_info(), an
+ * icon in draw_kind(), and its values in the decoder and on the screens. */
+typedef struct {
+    const char* name; /* also in the CSV, so it must stay the same */
+    char letter; /* before the ID in the list */
+    NetatmoSystem system;
+    uint8_t cells; /* battery cells */
+    bool percent_known; /* otherwise it is not known at which voltage they are empty */
+} NetatmoKindInfo;
+
+const NetatmoKindInfo* netatmo_kind_info(NetatmoKind kind);
 
 typedef enum {
     NetatmoFieldTemp = (1 << 0),
@@ -242,11 +262,6 @@ void netatmo_cycle_add(NetatmoCycle* cycle, uint32_t time);
 uint32_t netatmo_cycle_ms(const NetatmoCycle* cycle);
 
 /* What a base belongs to.  Both kinds send the same polls. */
-typedef enum {
-    NetatmoSystemUnknown = 0,
-    NetatmoSystemWeather,
-    NetatmoSystemHeating,
-} NetatmoSystem;
 
 /* From the type of a module, or from the data that only heating bases put into a poll */
 NetatmoSystem netatmo_reading_system(const NetatmoReading* reading);
@@ -267,9 +282,9 @@ typedef struct {
 /* Stands for the data in a poll, 0 if it has none */
 uint32_t netatmo_poll_hash(const NetatmoReading* base);
 
-/* True if a poll with this data is to be saved, which is then taken as done. */
 /* True if the last row is 5 minutes old, so that the same data is worth another one. */
 bool netatmo_poll_repeat_due(const NetatmoPollRows* rows, uint32_t time);
+/* True if a poll with this data is to be saved, which is then taken as done. */
 bool netatmo_poll_row_due(NetatmoPollRows* rows, uint32_t data, uint32_t time);
 
 /* The same for the frames of heating modules and rain gauges, but the first five are always saved,
@@ -332,10 +347,6 @@ bool netatmo_csv_row(
  * name 0. */
 uint32_t netatmo_csv_date(const char* name);
 
-const char* netatmo_kind_name(NetatmoKind kind);
-
-/* False for heating modules: it is not known at which voltage they are empty. */
-bool netatmo_battery_percent_known(const NetatmoReading* reading);
 uint8_t netatmo_battery_percent(const NetatmoReading* reading);
 
 /* For icons: 0 (nearly empty) to 4, and 0 (no signal) to 3 */
@@ -374,6 +385,12 @@ typedef struct {
 /* The base station (00 <station> 90 7E) of a module (01 <station> 91 <number>), or the base
  * itself.  0 for any other ID. */
 uint32_t netatmo_home(uint32_t id);
+bool netatmo_is_base(uint32_t id);
+/* The ID of a module of this base */
+uint32_t netatmo_module_id(uint32_t base, uint8_t number);
+
+#define NETATMO_NO_DIGIT 16
+uint8_t netatmo_hex_digit(char c);
 /* Whether a device passes the choice of the user: 0 = all, the ID of a base station = that
  * base with all its modules, any other ID = only that device. */
 bool netatmo_is_chosen(uint32_t only, uint32_t id);

@@ -4,8 +4,6 @@
 /* Must come from the SDK: the CC1101 register file is not laid out in
  * ascending MDMCFG order, so hand-written addresses are easy to get wrong. */
 #include <cc1101_regs.h>
-#include "netatmo_protocol.h"
-#include "netatmo_history.h"
 
 /* Measured on a real station.  Often given as 868.95 MHz, but the EU declarations of the
  * heating devices list 868.9 to 869.1 MHz, so it is probably 869.0. */
@@ -14,33 +12,7 @@
  * normal operation; second channels (916.8 to 922.0) are probably for pairing. */
 #define FREQUENCY_US 916000000u
 
-/* Modules talk every ~6 s, and send full readings about every 50 s. */
-#define RATE_DWELL_MS   15000 /* nothing heard: try the next bit rate */
-#define RATE_CONFIRM_MS 130000 /* short frames only: wait for a full reading */
-#define RATE_HOLD_MS    300000 /* full readings received: stay */
 #define STREAM_STALL_MS 3000
-
-/*
- * Bit rates to try, best first.  The first one was measured on a real station: only a bit
- * clock of 100.8k gets the long runs of zeros in the reading frames across
- * without losing (100.4k) or gaining (101.4k) a bit.  The others are the
- * published figures, which disagree with each other: rtl_433's notes say 97.6,
- * its code samples at 117.6, and an IQ measurement of another station gave 100.
- * The US version is assumed to differ in frequency only.
- */
-typedef struct {
-    const char* name;
-    uint8_t mdmcfg4; /* RX filter 270 kHz | DRATE_E */
-    uint8_t mdmcfg3; /* DRATE_M */
-} BitRate;
-
-static const BitRate bit_rates[] = {
-    {"100.8k", 0x6B, 0xFC},
-    {"100.0k", 0x6B, 0xF8},
-    {"117.6k", 0x6C, 0x29},
-    {"97.6k", 0x6B, 0xEC},
-};
-#define BIT_RATE_COUNT (sizeof(bit_rates) / sizeof(bit_rates[0]))
 
 /*
  * CC1101 register set, 2-FSK, 50 kHz deviation.
@@ -51,10 +23,12 @@ static const BitRate bit_rates[] = {
  * (Syncing on the 0xAAAA preamble instead was tried on hardware: the start is
  * delayed until a match, and the RSSI register freezes after it.)
  *
+ * The bit rate was measured on a real station: only 100.8k gets the long runs of zeros in
+ * the reading frames across without losing (100.4k) or gaining (101.4k) a bit.  Published
+ * figures differ (97.6k to 117.6k).  The US version is assumed to differ in frequency only.
+ *
  * Register/value pairs, terminated by 0x00, followed by the 8-byte PATABLE.
  */
-#define PRESET_MDMCFG4_VALUE 9
-#define PRESET_MDMCFG3_VALUE 11
 static const uint8_t netatmo_radio_preset[] = {
     CC1101_IOCFG0,
     0x06, // GDO0: sync detected (not used by the app)
@@ -65,9 +39,9 @@ static const uint8_t netatmo_radio_preset[] = {
     CC1101_PKTCTRL0,
     0x02, // infinite length, FIFO mode, no CRC, no whitening
     CC1101_MDMCFG4,
-    0x6B, // replaced from bit_rates[]
+    0x6B, // RX filter 270 kHz, bit rate: exponent
     CC1101_MDMCFG3,
-    0xF8, // replaced from bit_rates[]
+    0xFC, // bit rate: 100.8k
     CC1101_FSCTRL1,
     0x06, // IF 152.3 kHz
     CC1101_MDMCFG2,
@@ -110,12 +84,11 @@ static const uint8_t netatmo_radio_preset[] = {
     0x00, // PATABLE: the app never transmits
 };
 
+/* The cc1101_ functions are called with the SPI bus acquired. */
 static uint8_t cc1101_read_status(uint8_t addr) {
     uint8_t tx[2] = {(uint8_t)(addr | 0xC0), 0};
     uint8_t rx[2] = {0};
-    furi_hal_spi_acquire(&furi_hal_spi_bus_handle_subghz);
     furi_hal_spi_bus_trx(&furi_hal_spi_bus_handle_subghz, tx, rx, sizeof(tx), 1000);
-    furi_hal_spi_release(&furi_hal_spi_bus_handle_subghz);
     return rx[1];
 }
 
@@ -136,9 +109,7 @@ static void cc1101_read_rx_fifo(uint8_t* data, uint8_t size) {
     uint8_t rx[64] = {0};
     furi_check(size < sizeof(tx));
     tx[0] = 0xFF; // FIFO, read, burst
-    furi_hal_spi_acquire(&furi_hal_spi_bus_handle_subghz);
     furi_hal_spi_bus_trx(&furi_hal_spi_bus_handle_subghz, tx, rx, (size_t)size + 1, 1000);
-    furi_hal_spi_release(&furi_hal_spi_bus_handle_subghz);
     memcpy(data, &rx[1], size);
 }
 
@@ -151,22 +122,12 @@ static void radio_restart_rx(App* app) {
     furi_hal_subghz_rx();
 }
 
-static uint32_t region_frequency(const App* app) {
-    return app->region_us ? FREQUENCY_US : FREQUENCY_EU;
-}
-
-static void radio_configure(App* app, uint8_t rate) {
-    uint8_t preset[sizeof(netatmo_radio_preset)];
-    memcpy(preset, netatmo_radio_preset, sizeof(preset));
-    preset[PRESET_MDMCFG4_VALUE] = bit_rates[rate].mdmcfg4;
-    preset[PRESET_MDMCFG3_VALUE] = bit_rates[rate].mdmcfg3;
-
+static void radio_configure(App* app) {
     /* Resets the chip first, so any previous state (even sleep) is fine. */
-    furi_hal_subghz_load_custom_preset(preset);
-    uint32_t frequency = region_frequency(app);
+    furi_hal_subghz_load_custom_preset(netatmo_radio_preset);
+    uint32_t frequency = app->region_us ? FREQUENCY_US : FREQUENCY_EU;
     furi_hal_subghz_set_frequency_and_path(frequency);
-    FURI_LOG_I(TAG, "tuned to %lu Hz, %sbit/s", (unsigned long)frequency, bit_rates[rate].name);
-    app->rate = rate;
+    FURI_LOG_I(TAG, "tuned to %lu Hz", (unsigned long)frequency);
     radio_restart_rx(app);
 }
 
@@ -174,11 +135,6 @@ static void radio_configure(App* app, uint8_t rate) {
  * overflows after about 5 ms. */
 static void on_frame(const NetatmoReading* reading, void* context) {
     App* app = context;
-    app->got_frame = true;
-    if(reading->fields & NETATMO_FIELDS_READING) {
-        app->got_full_frame = true;
-    }
-
     RxFrame frame = {.reading = *reading, .rssi = -200, .tick = furi_get_tick()};
     /* The burst may just have ended, so use the strongest recent sample. */
     for(int i = 0; i < RSSI_HISTORY; ++i) {
@@ -195,53 +151,42 @@ static void on_frame(const NetatmoReading* reading, void* context) {
 static int32_t rx_thread_callback(void* context) {
     App* app = context;
     uint32_t last_data = furi_get_tick();
-    uint32_t rate_timer = last_data;
-    uint32_t dwell = RATE_DWELL_MS;
 
     while(app->rx_running) {
         uint32_t now = furi_get_tick();
+        if(app->retune) {
+            app->retune = false;
+            radio_configure(app);
+            last_data = now;
+        }
+
+        uint8_t data[63];
+        uint8_t size = 0;
+        /* Acquired once for all reads: it takes longer than a read, and with a new byte
+         * every 80 us, the FIFO level has to be read twice before it changes. */
+        furi_hal_spi_acquire(&furi_hal_spi_bus_handle_subghz);
         uint8_t status = cc1101_rx_bytes();
         uint8_t available = status & 0x7f;
-
-        if((status & 0x80) || (now - last_data) > STREAM_STALL_MS) {
-            app->rx_restarts++;
-            radio_restart_rx(app);
-            last_data = now;
-        } else if(available > 1) {
+        if(!(status & 0x80) && available > 1) {
             /* Leave one byte: emptying the FIFO while a byte is being written
              * can duplicate it (CC1101 errata). */
-            uint8_t data[63];
-            uint8_t size = available - 1;
-            if(size > sizeof(data)) size = sizeof(data);
-            cc1101_read_rx_fifo(data, size);
-            last_data = now;
-
+            size = MIN(available - 1u, sizeof(data));
             app->rssi_history[app->rssi_pos] =
                 (int16_t)((int8_t)cc1101_read_status(CC1101_STATUS_RSSI) / 2 - 74);
             app->rssi_pos = (app->rssi_pos + 1) % RSSI_HISTORY;
-
-            netatmo_stream_feed(&app->stream, data, size, on_frame, app);
+            /* Last: a burst only ends with the release of the bus, so any access after it
+             * would take bytes out of the FIFO. */
+            cc1101_read_rx_fifo(data, size);
         }
+        furi_hal_spi_release(&furi_hal_spi_bus_handle_subghz);
 
-        if(app->got_full_frame) {
-            dwell = RATE_HOLD_MS;
-            rate_timer = now;
-        } else if(app->got_frame && dwell == RATE_DWELL_MS) {
-            /* Short frames survive a slightly wrong bit rate, long ones do
-             * not, so do not settle yet. */
-            dwell = RATE_CONFIRM_MS;
-            rate_timer = now;
-        }
-        app->got_frame = false;
-        app->got_full_frame = false;
-
-        bool retune = app->retune;
-        if(retune || now - rate_timer > dwell) {
-            app->retune = false;
-            radio_configure(app, retune ? 0 : (app->rate + 1) % BIT_RATE_COUNT);
-            dwell = RATE_DWELL_MS;
-            rate_timer = now;
+        if((status & 0x80) || now - last_data > STREAM_STALL_MS) {
+            app->rx_restarts++;
+            radio_restart_rx(app);
             last_data = now;
+        } else if(size) {
+            last_data = now;
+            netatmo_stream_feed(&app->stream, data, size, on_frame, app);
         }
         furi_delay_ms(1);
     }
@@ -258,7 +203,7 @@ void radio_start(App* app) {
 
     for(int i = 0; i < RSSI_HISTORY; ++i)
         app->rssi_history[i] = -200;
-    radio_configure(app, 0);
+    radio_configure(app);
     app->radio_ok = true;
 
     app->rx_running = true;
@@ -278,8 +223,4 @@ void radio_stop(App* app) {
         furi_hal_subghz_idle();
         furi_hal_subghz_sleep();
     }
-}
-
-const char* radio_rate_name(const App* app) {
-    return bit_rates[app->rate].name;
 }

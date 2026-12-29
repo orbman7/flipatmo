@@ -68,21 +68,30 @@ float netatmo_fahrenheit(float celsius) {
     return (value > -0.05f && value < 0.0f) ? 0.0f : value;
 }
 
-/* The voltage of four battery cells, so that the same limits fit all.  The outdoor module,
- * a valve and a rain gauge have two, a thermostat three, all others four. */
-static uint16_t battery_four_cells(const NetatmoReading* reading) {
-    if(reading->kind == NetatmoKindOutdoor || reading->kind == NetatmoKindValve ||
-       reading->kind == NetatmoKindRain) {
-        return reading->battery_mv * 2;
-    }
-    if(reading->kind == NetatmoKindThermostat) return reading->battery_mv / 3 * 4;
-    return reading->battery_mv;
+const NetatmoKindInfo* netatmo_kind_info(NetatmoKind kind) {
+    static const NetatmoKindInfo kinds[NETATMO_KIND_COUNT] = {
+        [NetatmoKindModule] = {"Module", 'M', NetatmoSystemUnknown, 4, true},
+        [NetatmoKindOutdoor] = {"Outdoor", 'O', NetatmoSystemWeather, 2, true},
+        [NetatmoKindIndoor] = {"Indoor", 'I', NetatmoSystemWeather, 4, true},
+        [NetatmoKindWind] = {"Wind", 'W', NetatmoSystemWeather, 4, true},
+        [NetatmoKindBase] = {"Base", 'B', NetatmoSystemUnknown, 4, true},
+        [NetatmoKindValve] = {"Valve", 'V', NetatmoSystemHeating, 2, false},
+        [NetatmoKindThermostat] = {"Thermostat", 'T', NetatmoSystemHeating, 3, false},
+        [NetatmoKindRain] = {"Rain gauge", 'R', NetatmoSystemWeather, 2, false},
+        [NetatmoKindOther] = {"Unknown", '?', NetatmoSystemUnknown, 4, true},
+    };
+    return &kinds[kind < NETATMO_KIND_COUNT ? kind : NetatmoKindOther];
+}
+
+/* The voltage of four battery cells, so that the same limits fit all */
+static uint32_t battery_four_cells(const NetatmoReading* reading) {
+    return reading->battery_mv * 4u / netatmo_kind_info(reading->kind)->cells;
 }
 
 /* Noise passes the 16-bit CRC now and then.  These limits are far outside what
  * the batteries can deliver, so they only stop frames that cannot be real. */
 static bool battery_plausible(const NetatmoReading* reading) {
-    uint16_t mv = battery_four_cells(reading);
+    uint32_t mv = battery_four_cells(reading);
     return mv >= 2500 && mv <= 8000;
 }
 
@@ -397,29 +406,6 @@ void netatmo_list_order(const NetatmoListItem* items, uint8_t count, uint8_t* or
     }
 }
 
-const char* netatmo_kind_name(NetatmoKind kind) {
-    switch(kind) {
-    case NetatmoKindOutdoor:
-        return "Outdoor";
-    case NetatmoKindIndoor:
-        return "Indoor";
-    case NetatmoKindWind:
-        return "Wind";
-    case NetatmoKindBase:
-        return "Base";
-    case NetatmoKindValve:
-        return "Valve";
-    case NetatmoKindThermostat:
-        return "Thermostat";
-    case NetatmoKindRain:
-        return "Rain gauge";
-    case NetatmoKindOther:
-        return "Unknown";
-    default:
-        return "Module";
-    }
-}
-
 #define CYCLE_GAP_MIN 1000
 #define CYCLE_GAP_MAX (10 * 60 * 1000) /* beyond, small errors add up */
 
@@ -452,20 +438,8 @@ uint32_t netatmo_cycle_ms(const NetatmoCycle* cycle) {
 }
 
 NetatmoSystem netatmo_reading_system(const NetatmoReading* reading) {
-    switch(reading->kind) {
-    case NetatmoKindOutdoor:
-    case NetatmoKindIndoor:
-    case NetatmoKindWind:
-    case NetatmoKindRain:
-        return NetatmoSystemWeather;
-    case NetatmoKindValve:
-    case NetatmoKindThermostat:
-        return NetatmoSystemHeating;
-    case NetatmoKindBase:
-        return reading->poll_data ? NetatmoSystemHeating : NetatmoSystemUnknown;
-    default:
-        return NetatmoSystemUnknown;
-    }
+    if(reading->kind == NetatmoKindBase && reading->poll_data) return NetatmoSystemHeating;
+    return netatmo_kind_info(reading->kind)->system;
 }
 
 NetatmoSystem netatmo_cycle_system(uint32_t cycle_ms) {
@@ -717,7 +691,7 @@ bool netatmo_csv_row(
         "%s,%08lX,%s,%s,%s,%s,%s,%s,%s,%s,%s,%d,%s\n",
         time,
         (unsigned long)reading->id,
-        netatmo_kind_name(reading->kind),
+        netatmo_kind_info(reading->kind)->name,
         temp,
         humidity,
         ppm,
@@ -729,11 +703,6 @@ bool netatmo_csv_row(
         rssi,
         raw);
     return length > 0 && (size_t)length < size;
-}
-
-bool netatmo_battery_percent_known(const NetatmoReading* reading) {
-    return reading->kind != NetatmoKindValve && reading->kind != NetatmoKindThermostat &&
-           reading->kind != NetatmoKindRain;
 }
 
 /* Four cells are empty at 4.2 V and full at 6.0 V: this gives the same percentages as another
@@ -758,7 +727,7 @@ uint8_t netatmo_link_level(int link_db) {
 }
 
 uint16_t netatmo_co2_ppm(const NetatmoCo2Cal* cal, uint32_t raw) {
-    float delta = (float)((int64_t)cal->raw - (int64_t)raw);
+    float delta = (float)cal->raw - (float)raw; /* in float: 64-bit code is large */
     float ppm = ((float)cal->ppm + NETATMO_CO2_OFFSET) * exp_approx(delta * NETATMO_CO2_RATE) -
                 NETATMO_CO2_OFFSET;
     if(ppm < 300.0f) return 300;
@@ -983,6 +952,21 @@ uint32_t netatmo_home(uint32_t id) {
     return id == base || (id & 0xFF00FF00) == 0x01009100 ? base : 0;
 }
 
+bool netatmo_is_base(uint32_t id) {
+    return id && netatmo_home(id) == id;
+}
+
+uint32_t netatmo_module_id(uint32_t base, uint8_t number) {
+    return 0x01009100 | (base & 0x00FF0000) | number;
+}
+
+uint8_t netatmo_hex_digit(char c) {
+    if(c >= '0' && c <= '9') return c - '0';
+    if(c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if(c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return NETATMO_NO_DIGIT;
+}
+
 bool netatmo_is_chosen(uint32_t only, uint32_t id) {
     return !only || id == only || netatmo_home(id) == only;
 }
@@ -999,16 +983,9 @@ bool netatmo_is_blocked(const volatile uint32_t* blocked, uint8_t max, uint32_t 
 static uint32_t parse_id(const char* text) {
     uint32_t id = 0;
     for(uint8_t i = 0; i < 8; ++i) {
-        char c = text[i];
-        if(c >= '0' && c <= '9') {
-            id = id << 4 | (uint32_t)(c - '0');
-        } else if(c >= 'A' && c <= 'F') {
-            id = id << 4 | (uint32_t)(c - 'A' + 10);
-        } else if(c >= 'a' && c <= 'f') {
-            id = id << 4 | (uint32_t)(c - 'a' + 10);
-        } else {
-            return 0;
-        }
+        const uint8_t digit = netatmo_hex_digit(text[i]);
+        if(digit == NETATMO_NO_DIGIT) return 0;
+        id = id << 4 | digit;
     }
     return !text[8] || strchr(" \t\r\n", text[8]) ? id : 0;
 }

@@ -23,14 +23,15 @@ uint32_t sensor_age(const Sensor* sensor) {
  * of the app, the only one that changes the list. */
 Sensor* sensor_find(App* app, uint32_t id) {
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        if(app->sensors[i].data.id == id) return &app->sensors[i];
+        if(app->sensors[i]->data.id == id) return app->sensors[i];
     }
     return NULL;
 }
 
 /* --- The nearest device: the one with the strongest signal --- */
 
-/* Still received now.  Weather modules send every 6 s, heating ones every 11 s. */
+/* Still received now.  Weather modules send every 6 s, heating ones every 11 s.  A
+ * SensorFilter, so the app is passed as well. */
 bool in_reach(const App* app, const Sensor* sensor) {
     UNUSED(app);
     return furi_get_tick() - sensor->last_seen <= IN_REACH_MS;
@@ -43,7 +44,7 @@ const Sensor* nearest_sensor(const App* app, SensorFilter filter, uint32_t prefe
     const Sensor* best = NULL;
     int best_score = 0;
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        const Sensor* sensor = &app->sensors[i];
+        const Sensor* sensor = app->sensors[i];
         if(!filter(app, sensor)) continue;
         int score = sensor->rssi;
         if(!in_reach(app, sensor)) score -= 1000;
@@ -59,7 +60,7 @@ const Sensor* nearest_sensor(const App* app, SensorFilter filter, uint32_t prefe
 /* False if another device is about as near, or nearer.  The caller holds the mutex. */
 bool nearest_is_clear(const App* app, const Sensor* nearest) {
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        const Sensor* sensor = &app->sensors[i];
+        const Sensor* sensor = app->sensors[i];
         if(sensor == nearest || !in_reach(app, sensor)) continue;
         if(nearest->rssi - sensor->rssi < NEARER_DB) return false;
     }
@@ -81,17 +82,17 @@ void update_co2(App* app, Sensor* sensor) {
 /* After a change of the calibrations.  Call with app->mutex held. */
 void update_all_co2(App* app) {
     for(uint8_t i = 0; i < app->sensor_count; ++i)
-        update_co2(app, &app->sensors[i]);
+        update_co2(app, app->sensors[i]);
 }
 
 /* The caller holds the mutex.  The same device stays selected, unless it is the
  * one removed. */
 static void remove_sensor_at(App* app, uint8_t index) {
+    free(app->sensors[index]);
     for(uint8_t i = index; i + 1 < app->sensor_count; ++i) {
         app->sensors[i] = app->sensors[i + 1];
     }
     app->sensor_count--;
-    memset(&app->sensors[app->sensor_count], 0, sizeof(Sensor));
     if(app->selected > index) app->selected--;
     if(app->selected >= app->sensor_count) {
         app->selected = app->sensor_count ? app->sensor_count - 1 : 0;
@@ -112,7 +113,7 @@ static void sort_sensors(App* app) {
     uint8_t order[SENSOR_MAX];
     uint32_t now = furi_get_tick();
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        const Sensor* sensor = &app->sensors[i];
+        const Sensor* sensor = app->sensors[i];
         items[i] = (NetatmoListItem){
             .id = sensor->data.id,
             .first = sensor->first,
@@ -131,16 +132,10 @@ static void sort_sensors(App* app) {
         }
     }
     app->selected = selected;
-    for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        /* A device from further up was swapped to a place further down. */
-        uint8_t from = order[i];
-        while(from < i)
-            from = order[from];
-        if(from == i) continue;
-        Sensor moved = app->sensors[i];
-        app->sensors[i] = app->sensors[from];
-        app->sensors[from] = moved;
-    }
+    Sensor* sorted[SENSOR_MAX];
+    for(uint8_t i = 0; i < app->sensor_count; ++i)
+        sorted[i] = app->sensors[order[i]];
+    memcpy(app->sensors, sorted, app->sensor_count * sizeof(sorted[0]));
 }
 
 /* Called regularly, as stations fall silent. */
@@ -157,7 +152,7 @@ static uint8_t oldest_sensor(const App* app) {
     uint32_t oldest_age = 0;
     uint8_t oldest = app->selected ? 0 : 1;
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        uint32_t age = now - app->sensors[i].last_seen;
+        uint32_t age = now - app->sensors[i]->last_seen;
         if(i != app->selected && age > oldest_age) {
             oldest = i;
             oldest_age = age;
@@ -191,7 +186,7 @@ bool is_linked(const NetatmoReading* base, const NetatmoReading* data, uint8_t l
  * caller holds the mutex. */
 const Sensor* linked_sensor(const App* app, const NetatmoReading* base, uint8_t link) {
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        if(is_linked(base, &app->sensors[i].data, link)) return &app->sensors[i];
+        if(is_linked(base, &app->sensors[i]->data, link)) return app->sensors[i];
     }
     return NULL;
 }
@@ -201,7 +196,7 @@ void note_answers(App* app, const NetatmoReading* base) {
     furi_mutex_acquire(app->mutex, FuriWaitForever);
     uint32_t now = furi_get_tick();
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        Sensor* sensor = &app->sensors[i];
+        Sensor* sensor = app->sensors[i];
         for(uint8_t link = 0; link < base->link_count; ++link) {
             if(!is_linked(base, &sensor->data, link)) continue;
             sensor->place = link + 1;
@@ -236,7 +231,7 @@ static void update_system(App* app, Sensor* changed) {
     NetatmoSystem system = base ? NetatmoSystemUnknown : netatmo_reading_system(&changed->data);
     if(!base && !system) return;
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        Sensor* other = &app->sensors[i];
+        Sensor* other = app->sensors[i];
         if(other->data.sync != changed->data.sync) continue;
         if(!base && other->data.kind == NetatmoKindBase) other->system = system;
         if(base && other->data.kind != NetatmoKindBase && !system) {
@@ -265,10 +260,12 @@ bool apply_frame(App* app, const RxFrame* frame) {
             furi_mutex_release(app->mutex);
             return false;
         }
-        if(app->sensor_count >= SENSOR_MAX) remove_sensor_at(app, oldest_sensor(app));
-        sensor = &app->sensors[app->sensor_count++]; /* sorted below */
-        memset(sensor, 0, sizeof(Sensor));
-        sensor->used = true;
+        const bool no_memory = memmgr_heap_get_max_free_block() < sizeof(Sensor) + 1024;
+        if(app->sensor_count >= SENSOR_MAX || (app->sensor_count > 1 && no_memory)) {
+            remove_sensor_at(app, oldest_sensor(app));
+        }
+        sensor = malloc(sizeof(Sensor)); /* zeroed by the firmware */
+        app->sensors[app->sensor_count++] = sensor; /* sorted below */
         sensor->data = *in;
         sensor->first = app->sensors_added++;
     } else if(
@@ -323,7 +320,6 @@ bool apply_frame(App* app, const RxFrame* frame) {
         sensor->clock_offset = (int32_t)(in->clock - now);
     }
     sensor->last_seen = furi_get_tick();
-    if(in->raw[0] >= NETATMO_LEN_TEMP_HUM) sensor->last_long = sensor->last_seen;
     if(in->fields & NETATMO_FIELDS_READING) sensor->last_reading = sensor->last_seen;
     if(in->fields & NetatmoFieldCo2) {
         sensor->last_co2 = sensor->last_seen;
@@ -336,7 +332,7 @@ bool apply_frame(App* app, const RxFrame* frame) {
         netatmo_poll_count(&sensor->poll_counts, in);
     } else {
         for(uint8_t i = 0; i < app->sensor_count; ++i) {
-            Sensor* base = &app->sensors[i];
+            Sensor* base = app->sensors[i];
             if(base->data.kind != NetatmoKindBase || base->data.sync != in->sync) continue;
             netatmo_frame_count(&base->poll_counts, in);
             if((in->fields & NetatmoFieldLink) && in->link_db <= NETATMO_NO_SIGNAL)
@@ -450,8 +446,8 @@ void correct_kind(App* app, NetatmoReading* reading) {
 
 void clear_sensors(App* app) {
     furi_mutex_acquire(app->mutex, FuriWaitForever);
-    memset(app->sensors, 0, sizeof(app->sensors));
-    app->sensor_count = 0;
+    while(app->sensor_count)
+        free(app->sensors[--app->sensor_count]);
     app->selected = 0;
     app->picked = false;
     app->frames_total = 0;
@@ -461,10 +457,11 @@ void clear_sensors(App* app) {
 
 void remove_device(App* app, uint32_t id) {
     furi_mutex_acquire(app->mutex, FuriWaitForever);
-    const Sensor* sensor = sensor_find(app, id);
-    if(sensor) {
-        remove_sensor_at(app, sensor - app->sensors);
+    for(uint8_t i = 0; i < app->sensor_count; ++i) {
+        if(app->sensors[i]->data.id != id) continue;
+        remove_sensor_at(app, i);
         app->picked = app->selected > 0;
+        break;
     }
     furi_mutex_release(app->mutex);
 }

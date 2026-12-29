@@ -9,7 +9,7 @@
 #define HISTORY_PROBE 400 /* holds one complete line */
 
 #define CONFIG_PATH    APP_DATA_PATH("config.txt")
-#define CONFIG_TYPE    "Netatmo Weather config"
+#define CONFIG_TYPE    "Netatmo Weather config" /* the old name, so that old files stay valid */
 #define CONFIG_VERSION 1
 #define CONFIG_TEMP    "Temperature"
 #define CONFIG_REGION  "Region"
@@ -81,6 +81,19 @@ static void small_file_recover(const char* path) {
 }
 
 /* A missing or damaged file leaves the defaults. */
+/* Up to version 1.4 this was the Netatmo Weather app: take over its folder.  Must come before
+ * any use of APP_DATA_PATH(), which creates the new one.  An existing one is left alone. */
+void data_move_old(void) {
+    const char* old_path = EXT_PATH("apps_data/netatmo_weather");
+    const char* path = EXT_PATH("apps_data/flipatmo");
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    if(storage_common_exists(storage, old_path) && !storage_common_exists(storage, path)) {
+        const FS_Error error = storage_common_rename(storage, old_path, path);
+        FURI_LOG_I(TAG, "old data moved: %s", storage_error_get_desc(error));
+    }
+    furi_record_close(RECORD_STORAGE);
+}
+
 void config_load(App* app) {
     app->co2_alert = CO2_ALERT_DEFAULT;
     app->co2_beep = true;

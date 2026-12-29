@@ -1,14 +1,16 @@
 Unreleased:
 
+- New name: Flipatmo. Delete the old `netatmo_weather.fap`; readings and settings are taken over.
 - Choose the devices to show and save: all, one home or a single device, in Config or by holding OK on the details.
 - Rain gauge (experimental): count and battery voltage; mm per count is not known yet.
 - Config: clearer settings for saved data (*Open report*, *Keep data*, *Delete all data*); old data is now also deleted while the app keeps running.
 - CO2 calibration: fresh air counts as 430 ppm instead of 420, and the weekly correction is 20 ppm at most.
 - Simpler detail pages and base station screensavers, with icons for the types of modules.
 - A crosshair marks the nearest device, on the screensaver and in *Locate module*.
-- List: five devices at a time, with smaller bars at the top and bottom, and a scrollbar.
+- Smaller bars at the top of all pages; the list shows five devices at a time and has a scrollbar.
 - Fixed: known devices sometimes also appeared under a wrong, unknown ID.
-- Uses less memory.
+- Stays on the one bit rate known to work, instead of trying others after a while without readings.
+- Uses less memory and less processor time.
 
 v1.4:
 

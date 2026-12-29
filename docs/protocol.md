@@ -5,7 +5,7 @@ for anyone who wants to write a receiver or to investigate further. It is unoffi
 there is no public documentation by Netatmo. The protocol has no public name: Netatmo only speaks of
 "long-range radio" and says that it developed the protocol itself. [P]
 
-This document was created as part of the [Netatmo Weather app for Flipper Zero](../README.md) and is
+This document was created as part of the [Flipatmo app for Flipper Zero](../README.md) and is
 still a **work in progress**: parts may be incomplete or turn out to be wrong.
 
 Each statement has a mark for how sure it is:

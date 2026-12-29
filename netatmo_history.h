@@ -7,7 +7,7 @@
 #include "netatmo_protocol.h"
 
 /* Values are kept in tenths, so that long sums stay exact.  To add one, such as
- * rain, extend netatmo_record_parse() and the units[] and labels[] in the app. */
+ * rain, extend netatmo_record_parse() and metric_infos[] in the app. */
 typedef enum {
     NetatmoMetricTemp, /* degrees C */
     NetatmoMetricCo2, /* ppm */

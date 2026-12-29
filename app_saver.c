@@ -42,7 +42,7 @@ static const Sensor* nearest(App* app) {
 static const Sensor* shown_sensor(App* app) {
     if(!app->detail_shown) return nearest(app);
     if(app->selected >= app->sensor_count) return NULL;
-    const Sensor* sensor = &app->sensors[app->selected];
+    const Sensor* sensor = app->sensors[app->selected];
     return can_show(app, sensor) ? sensor : NULL;
 }
 
@@ -65,47 +65,22 @@ static uint16_t recent_co2(const Sensor* sensor) {
 static const Sensor* highest_co2(const App* app, const NetatmoReading* base) {
     const Sensor* highest = NULL;
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        const Sensor* sensor = &app->sensors[i];
+        const Sensor* sensor = app->sensors[i];
         if(!belongs_to(base, &sensor->data)) continue;
         if(recent_co2(sensor) > (highest ? highest->co2_ppm : 0)) highest = sensor;
     }
     return highest;
 }
 
-/* The modules that a base station polls, by their type */
-typedef struct {
-    uint8_t outdoor;
-    uint8_t indoor;
-    uint8_t wind;
-    uint8_t rain;
-    uint8_t valve;
-    uint8_t thermostat;
-    uint8_t other; /* undocumented, or not received yet */
-} ModuleTypes;
-
-/* The types come from their own frames.  The caller holds the mutex. */
-static ModuleTypes linked_types(const App* app, const NetatmoReading* base) {
-    ModuleTypes types = {0};
+/* How many modules of each type a base station polls.  One not received yet counts as
+ * unknown, as the types come from their own frames.  The caller holds the mutex. */
+static void linked_types(const App* app, const NetatmoReading* base, uint8_t* counts) {
+    memset(counts, 0, NETATMO_KIND_COUNT);
     for(uint8_t i = 0; i < base->link_count; ++i) {
         const Sensor* module = linked_sensor(app, base, i);
-        NetatmoKind kind = module ? module->data.kind : NetatmoKindModule;
-        if(kind == NetatmoKindOutdoor) {
-            types.outdoor++;
-        } else if(kind == NetatmoKindIndoor) {
-            types.indoor++;
-        } else if(kind == NetatmoKindWind) {
-            types.wind++;
-        } else if(kind == NetatmoKindRain) {
-            types.rain++;
-        } else if(kind == NetatmoKindValve) {
-            types.valve++;
-        } else if(kind == NetatmoKindThermostat) {
-            types.thermostat++;
-        } else {
-            types.other++;
-        }
+        NetatmoKind kind = module ? module->data.kind : NetatmoKindOther;
+        counts[kind == NetatmoKindModule ? NetatmoKindOther : kind]++;
     }
-    return types;
 }
 
 /* Averages of the recent values */
@@ -137,7 +112,7 @@ static Averages averages(const App* app, const NetatmoReading* base) {
     uint16_t demand = 0;
     uint8_t valves = 0;
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        const Sensor* sensor = &app->sensors[i];
+        const Sensor* sensor = app->sensors[i];
         const NetatmoReading* data = &sensor->data;
         if(!belongs_to(base, data)) continue;
         uint16_t level = recent_co2(sensor);
@@ -184,7 +159,7 @@ static Status module_status(const Sensor* sensor) {
     const NetatmoReading* data = &sensor->data;
     Status status = {NOT_KNOWN, NOT_KNOWN, NOT_KNOWN};
     if((data->fields & NetatmoFieldBattery) && is_recent(sensor->last_reading) &&
-       netatmo_battery_percent_known(data)) {
+       netatmo_kind_info(data->kind)->percent_known) {
         status.battery = netatmo_battery_percent(data);
     }
     if(is_recent(sensor->last_seen) && sensor->polls.polls >= NETATMO_ANSWERS_MIN) {
@@ -199,8 +174,8 @@ static Status module_status(const Sensor* sensor) {
 static Status lowest_status(const App* app, const NetatmoReading* base) {
     Status lowest = {NOT_KNOWN, NOT_KNOWN, NOT_KNOWN};
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        if(!belongs_to(base, &app->sensors[i].data)) continue;
-        const Status status = module_status(&app->sensors[i]);
+        if(!belongs_to(base, &app->sensors[i]->data)) continue;
+        const Status status = module_status(app->sensors[i]);
         lowest.battery = MIN(lowest.battery, status.battery);
         lowest.to_module = MIN(lowest.to_module, status.to_module);
     }
@@ -296,21 +271,11 @@ static uint8_t draw_number(
 
 /* --- The screens -------------------------------------------------------- */
 
-/* Only the numbers are large; units and names are as small as possible. */
-static void draw_tiny(Canvas* canvas, uint8_t x, uint8_t y, Align align, const char* text) {
-    canvas_set_custom_u8g2_font(canvas, u8g2_font_tom_thumb_4x6_tr);
-    canvas_draw_str_aligned(canvas, x, y, align, AlignBottom, text);
-}
-
-/* For names: in the tiny font, N and W look like M. */
+/* Only the numbers are large; units and names are as small as possible, with draw_tiny().
+ * For names: in that font, N and W look like M. */
 static void draw_small(Canvas* canvas, uint8_t x, uint8_t y, Align align, const char* text) {
     canvas_set_font(canvas, FontSecondary);
     canvas_draw_str_aligned(canvas, x, y, align, AlignBottom, text);
-}
-
-static void format_temp(char* out, size_t size, float celsius, bool fahrenheit) {
-    float temp = fahrenheit ? netatmo_fahrenheit(celsius) : celsius;
-    snprintf(out, size, "%.1f", (double)temp);
 }
 
 /* Symbol for an average, a circle with a stroke: 7x7 and 5x5.  Not for a single value. */
@@ -454,24 +419,12 @@ static void draw_wind(Canvas* canvas, uint8_t left, const NetatmoReading* data) 
 
 /* How many modules of each type, with its symbol: at the right edge, in the middle of the
  * given height.  Returns where they start. */
-static uint8_t draw_types(Canvas* canvas, const ModuleTypes* types, uint8_t height) {
-    const struct {
-        uint8_t count;
-        NetatmoKind kind;
-    } all[] = {
-        {types->outdoor, NetatmoKindOutdoor},
-        {types->indoor, NetatmoKindIndoor},
-        {types->wind, NetatmoKindWind},
-        {types->rain, NetatmoKindRain},
-        {types->valve, NetatmoKindValve},
-        {types->thermostat, NetatmoKindThermostat},
-        {types->other, NetatmoKindModule},
-    };
+static uint8_t draw_types(Canvas* canvas, const uint8_t* counts, uint8_t height) {
     uint8_t used = 0;
     uint8_t width = 18; /* symbol and number */
-    for(uint8_t i = 0; i < COUNT_OF(all); ++i) {
-        if(all[i].count) used++;
-        if(all[i].count > 9) width = 25;
+    for(uint8_t i = 0; i < NETATMO_KIND_COUNT; ++i) {
+        if(counts[i]) used++;
+        if(counts[i] > 9) width = 25;
     }
     const uint8_t step = 12;
     const uint8_t columns = used > 3 ? 2 : 1;
@@ -480,12 +433,12 @@ static uint8_t draw_types(Canvas* canvas, const ModuleTypes* types, uint8_t heig
     const uint8_t top = (height + 3 - rows * step) / 2;
     char text[8];
     canvas_set_font(canvas, FontPrimary);
-    for(uint8_t i = 0, place = 0; i < COUNT_OF(all); ++i) {
-        if(!all[i].count) continue;
+    for(uint8_t i = 0, place = 0; i < NETATMO_KIND_COUNT; ++i) {
+        if(!counts[i]) continue;
         uint8_t x = left + place % columns * (width + 5);
         uint8_t y = top + place / columns * step;
-        draw_kind(canvas, x, y, all[i].kind, false);
-        snprintf(text, sizeof(text), "%u", all[i].count);
+        draw_kind(canvas, x, y, (NetatmoKind)i, false);
+        snprintf(text, sizeof(text), "%u", counts[i]);
         canvas_draw_str(canvas, x + 12, y + 8, text);
         place++;
     }
@@ -501,7 +454,7 @@ static void draw_heating(
     Canvas* canvas,
     uint8_t left,
     const Averages* values,
-    const ModuleTypes* types,
+    const uint8_t* types,
     bool fahrenheit) {
     if(!values->valves) {
         uint8_t space = draw_types(canvas, types, 64) - 4;
@@ -526,13 +479,14 @@ static bool
     draw_base_values(Canvas* canvas, uint8_t left, const App* app, const NetatmoReading* base) {
     const Averages values = averages(app, base);
     if(!values.outdoor && !values.indoor) return false;
-    const ModuleTypes types = linked_types(app, base);
-    if(types.valve && !types.outdoor) {
-        draw_heating(canvas, left, &values, &types, app->fahrenheit);
+    uint8_t types[NETATMO_KIND_COUNT];
+    linked_types(app, base, types);
+    if(types[NetatmoKindValve] && !types[NetatmoKindOutdoor]) {
+        draw_heating(canvas, left, &values, types, app->fahrenheit);
         return true;
     }
     const float* outdoor = values.outdoor ? &values.outdoor_c : NULL;
-    uint8_t space = draw_types(canvas, &types, 35) - 4 - left;
+    uint8_t space = draw_types(canvas, types, 35) - 4 - left;
     draw_temp(canvas, left, space, outdoor, values.outdoor, app->fahrenheit, &upper_digits);
     if(!values.indoor) return true;
 
@@ -610,7 +564,7 @@ static void draw_module(Canvas* canvas, const App* app, const Sensor* sensor) {
     char text[16];
     draw_name(canvas, 64, app, data->id);
 
-    bool percent = netatmo_battery_percent_known(data);
+    bool percent = netatmo_kind_info(data->kind)->percent_known;
     uint8_t level = percent ? netatmo_battery_level(data) : 0;
     canvas_draw_rframe(canvas, 5, 11, 46, 21, 2);
     canvas_draw_rframe(canvas, 6, 12, 44, 19, 1);

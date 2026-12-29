@@ -1,72 +1,73 @@
 /*
- * Netatmo Weather Station receiver for Flipper Zero (869.0 MHz).
+ * Flipatmo: receiver for Netatmo weather and heating modules (869.0 MHz).
  *
- * Passively receives the 2-FSK link between a Netatmo base station and its
- * outdoor / indoor / wind modules with the internal CC1101 and shows the values.
+ * Passively receives the 2-FSK link between a Netatmo base station and its modules with
+ * the internal CC1101 and shows the values.
  */
 #include "app.h"
 
 #include <notification/notification_messages.h>
 
-static uint32_t dialog_back(void* context) {
-    UNUSED(context);
-    return ViewIdConfig;
-}
-
-static DialogEx* dialog_alloc(App* app, DialogExResultCallback callback) {
-    DialogEx* dialog = dialog_ex_alloc();
-    dialog_ex_set_context(dialog, app);
-    dialog_ex_set_result_callback(dialog, callback);
-    view_set_previous_callback(dialog_ex_get_view(dialog), dialog_back);
-    return dialog;
-}
-
-static uint32_t quit_back(void* context) {
+uint32_t back_to_main(void* context) {
     UNUSED(context);
     return ViewIdMain;
 }
 
-static uint32_t calibrate_back(void* context) {
+uint32_t back_to_config(void* context) {
+    UNUSED(context);
+    return ViewIdConfig;
+}
+
+uint32_t back_to_device(void* context) {
+    UNUSED(context);
+    return ViewIdDevice;
+}
+
+uint32_t back_to_calibration(void* context) {
     UNUSED(context);
     return ViewIdCalibrateMenu;
 }
 
-static void quit_result(DialogExResult result, void* context) {
-    App* app = context;
-    if(result == DialogExResultRight) view_dispatcher_stop(app->dispatcher);
-    if(result == DialogExResultLeft) {
-        view_dispatcher_switch_to_view(app->dispatcher, ViewIdMain);
-    }
+void question_set(
+    App* app,
+    const char* no,
+    const char* yes,
+    DialogExResultCallback result,
+    ViewNavigationCallback back) {
+    DialogEx* dialog = app->question;
+    app->question_result = result;
+    dialog_ex_set_header(dialog, app->question_header, 64, 4, AlignCenter, AlignTop);
+    dialog_ex_set_text(dialog, app->question_text, 64, 33, AlignCenter, AlignCenter);
+    dialog_ex_set_left_button_text(dialog, no);
+    dialog_ex_set_right_button_text(dialog, yes);
+    dialog_ex_set_result_callback(dialog, result);
+    view_set_previous_callback(dialog_ex_get_view(dialog), back);
 }
 
-static DialogEx* quit_dialog_alloc(App* app) {
-    DialogEx* dialog = dialog_alloc(app, quit_result);
-    view_set_previous_callback(dialog_ex_get_view(dialog), quit_back);
-    dialog_ex_set_header(dialog, "Close the app?", 64, 4, AlignCenter, AlignTop);
-    dialog_ex_set_text(
-        dialog, "It only records readings\nwhile it is open.", 64, 33, AlignCenter, AlignCenter);
-    dialog_ex_set_left_button_text(dialog, "Stay");
-    dialog_ex_set_right_button_text(dialog, "Close");
-    return dialog;
+void question_open(App* app) {
+    view_dispatcher_switch_to_view(app->dispatcher, ViewIdQuestion);
+}
+
+void show_result(App* app, bool ok) {
+    notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
 }
 
 /* FAP_VERSION comes from application.fam. */
 static Widget* about_alloc(void) {
     static const char* const lines[] = {
-        "Receives and records Netatmo",
-        "weather modules. Unofficial.",
-        "github.com/orbman7/",
-        "flipper-netatmo-weather",
+        "Unofficial receiver for Netatmo",
+        "weather and heating modules.",
+        "github.com/orbman7/flipatmo",
     };
-    static const uint8_t y[] = {17, 27, 42, 52};
+    static const uint8_t y[] = {19, 29, 46};
     Widget* widget = widget_alloc();
     widget_add_string_element(
-        widget, 64, 2, AlignCenter, AlignTop, FontPrimary, "Netatmo Weather " FAP_VERSION);
+        widget, 64, 2, AlignCenter, AlignTop, FontPrimary, "Flipatmo " FAP_VERSION);
     for(uint8_t i = 0; i < COUNT_OF(lines); ++i) {
         widget_add_string_element(
             widget, 64, y[i], AlignCenter, AlignTop, FontSecondary, lines[i]);
     }
-    view_set_previous_callback(widget_get_view(widget), dialog_back);
+    view_set_previous_callback(widget_get_view(widget), back_to_config);
     return widget;
 }
 
@@ -104,7 +105,7 @@ static bool custom_event_callback(void* context, uint32_t event) {
         FURI_LOG_I(
             TAG,
             "%s id=%08lX sync=%04X rssi=%d restarts=%lu",
-            netatmo_kind_name(frame.reading.kind),
+            netatmo_kind_info(frame.reading.kind)->name,
             (unsigned long)frame.reading.id,
             frame.reading.sync,
             frame.rssi,
@@ -179,19 +180,19 @@ static App* app_alloc(void) {
     view_set_enter_callback(app->view_main, list_enter);
     view_set_exit_callback(app->view_main, list_exit);
     app->view_detail = create_view(app, draw_detail, detail_input_callback);
+    view_set_enter_callback(app->view_detail, detail_enter);
+    view_set_exit_callback(app->view_detail, detail_exit);
     app->view_report = create_view(app, draw_report, report_input_callback);
     app->view_trend = create_view(app, draw_trend, trend_input_callback);
 
+    data_move_old();
     config_load(app);
     app->config_list = config_list_alloc(app);
     app->view_calibrate = create_view(app, draw_calibrate, calibrate_input_callback);
     app->calibrate_number = number_input_alloc();
-    view_set_previous_callback(number_input_get_view(app->calibrate_number), calibrate_back);
-    app->calibrate_dialog = dialog_alloc(app, calibrate_result);
-    view_set_previous_callback(dialog_ex_get_view(app->calibrate_dialog), calibrate_back);
-    app->data_dialog = dialog_alloc(app, data_result);
-    app->quit_dialog = quit_dialog_alloc(app);
-    app->ask_dialog = dialog_alloc(app, ask_result);
+    view_set_previous_callback(number_input_get_view(app->calibrate_number), back_to_calibration);
+    app->question = dialog_ex_alloc();
+    dialog_ex_set_context(app->question, app);
     app->view_device = create_view(app, draw_device, device_input_callback);
     app->name_input = name_input_alloc();
     app->about = about_alloc();
@@ -199,27 +200,23 @@ static App* app_alloc(void) {
     app->dispatcher = view_dispatcher_alloc();
     view_dispatcher_set_event_callback_context(app->dispatcher, app);
     view_dispatcher_set_custom_event_callback(app->dispatcher, custom_event_callback);
-    view_dispatcher_add_view(app->dispatcher, ViewIdMain, app->view_main);
     view_dispatcher_set_tick_event_callback(
         app->dispatcher, tick_event_callback, furi_ms_to_ticks(250));
-    view_set_enter_callback(app->view_detail, detail_enter);
-    view_set_exit_callback(app->view_detail, detail_exit);
-    view_dispatcher_add_view(app->dispatcher, ViewIdDetail, app->view_detail);
-    view_dispatcher_add_view(app->dispatcher, ViewIdReport, app->view_report);
-    view_dispatcher_add_view(app->dispatcher, ViewIdTrend, app->view_trend);
-    view_dispatcher_add_view(
-        app->dispatcher, ViewIdConfig, variable_item_list_get_view(app->config_list));
-    view_dispatcher_add_view(
-        app->dispatcher, ViewIdCalibrate, dialog_ex_get_view(app->calibrate_dialog));
-    view_dispatcher_add_view(app->dispatcher, ViewIdCalibrateMenu, app->view_calibrate);
-    view_dispatcher_add_view(
-        app->dispatcher, ViewIdCalibrateNumber, number_input_get_view(app->calibrate_number));
-    view_dispatcher_add_view(app->dispatcher, ViewIdData, dialog_ex_get_view(app->data_dialog));
-    view_dispatcher_add_view(app->dispatcher, ViewIdQuit, dialog_ex_get_view(app->quit_dialog));
-    view_dispatcher_add_view(app->dispatcher, ViewIdClear, dialog_ex_get_view(app->ask_dialog));
-    view_dispatcher_add_view(app->dispatcher, ViewIdDevice, app->view_device);
-    view_dispatcher_add_view(app->dispatcher, ViewIdName, text_input_get_view(app->name_input));
-    view_dispatcher_add_view(app->dispatcher, ViewIdAbout, widget_get_view(app->about));
+    View* const views[ViewIdCount] = {
+        [ViewIdMain] = app->view_main,
+        [ViewIdDetail] = app->view_detail,
+        [ViewIdConfig] = variable_item_list_get_view(app->config_list),
+        [ViewIdCalibrateMenu] = app->view_calibrate,
+        [ViewIdCalibrateNumber] = number_input_get_view(app->calibrate_number),
+        [ViewIdReport] = app->view_report,
+        [ViewIdTrend] = app->view_trend,
+        [ViewIdQuestion] = dialog_ex_get_view(app->question),
+        [ViewIdDevice] = app->view_device,
+        [ViewIdName] = text_input_get_view(app->name_input),
+        [ViewIdAbout] = widget_get_view(app->about),
+    };
+    for(uint32_t id = 0; id < ViewIdCount; ++id)
+        view_dispatcher_add_view(app->dispatcher, id, views[id]);
     view_dispatcher_attach_to_gui(app->dispatcher, app->gui, ViewDispatcherTypeFullscreen);
     saver_start(app);
 
@@ -252,21 +249,10 @@ static void app_free(App* app) {
     saver_stop(app);
     if(app->report) report_close(app);
     if(app->trend) trend_close(app);
+    clear_sensors(app);
 
-    view_dispatcher_remove_view(app->dispatcher, ViewIdMain);
-    view_dispatcher_remove_view(app->dispatcher, ViewIdDetail);
-    view_dispatcher_remove_view(app->dispatcher, ViewIdConfig);
-    view_dispatcher_remove_view(app->dispatcher, ViewIdCalibrate);
-    view_dispatcher_remove_view(app->dispatcher, ViewIdCalibrateMenu);
-    view_dispatcher_remove_view(app->dispatcher, ViewIdCalibrateNumber);
-    view_dispatcher_remove_view(app->dispatcher, ViewIdData);
-    view_dispatcher_remove_view(app->dispatcher, ViewIdQuit);
-    view_dispatcher_remove_view(app->dispatcher, ViewIdClear);
-    view_dispatcher_remove_view(app->dispatcher, ViewIdDevice);
-    view_dispatcher_remove_view(app->dispatcher, ViewIdName);
-    view_dispatcher_remove_view(app->dispatcher, ViewIdAbout);
-    view_dispatcher_remove_view(app->dispatcher, ViewIdReport);
-    view_dispatcher_remove_view(app->dispatcher, ViewIdTrend);
+    for(uint32_t id = 0; id < ViewIdCount; ++id)
+        view_dispatcher_remove_view(app->dispatcher, id);
     view_free(app->view_main);
     view_free(app->view_detail);
     view_free(app->view_report);
@@ -274,10 +260,7 @@ static void app_free(App* app) {
     variable_item_list_free(app->config_list);
     view_free(app->view_calibrate);
     number_input_free(app->calibrate_number);
-    dialog_ex_free(app->calibrate_dialog);
-    dialog_ex_free(app->data_dialog);
-    dialog_ex_free(app->quit_dialog);
-    dialog_ex_free(app->ask_dialog);
+    dialog_ex_free(app->question);
     view_free(app->view_device);
     text_input_free(app->name_input);
     widget_free(app->about);
@@ -291,7 +274,7 @@ static void app_free(App* app) {
     free(app);
 }
 
-int32_t netatmo_weather_app(void* p) {
+int32_t flipatmo_app(void* p) {
     UNUSED(p);
     App* app = app_alloc();
     view_dispatcher_run(app->dispatcher);

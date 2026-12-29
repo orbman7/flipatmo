@@ -1,0 +1,375 @@
+/* The detail page of a device. */
+#include "app.h"
+
+/* 8x8: listens to the device */
+static const uint8_t dish[] = {0x61, 0x61, 0x13, 0x07, 0x0f, 0x7e, 0x3c, 0x1e};
+/* 5x7 */
+static const uint8_t small_drop[] = {0x04, 0x04, 0x0e, 0x0a, 0x11, 0x11, 0x0e};
+
+static void draw_raw(Canvas* canvas, const NetatmoReading* data) {
+    /* 10 bytes per line, first 30 bytes: enough to compare frames by eye. */
+    for(uint8_t row = 0; row < 3; ++row) {
+        char line[24] = "";
+        for(uint8_t col = 0; col < 10; ++col) {
+            uint8_t index = row * 10 + col;
+            if(index >= data->raw_size) break;
+            snprintf(line + col * 2, sizeof(line) - col * 2, "%02X", data->raw[index]);
+        }
+        canvas_draw_str(canvas, 2, 19 + row * 10, line);
+    }
+}
+
+#define HEARD_UNKNOWN 255
+
+/* The detail page has one height of text: bold for the main values, plain for all others.
+ * Both return where the text ends. */
+static uint8_t draw_bold(Canvas* canvas, uint8_t x, uint8_t y, const char* text) {
+    canvas_set_font(canvas, FontPrimary);
+    canvas_draw_str(canvas, x, y, text);
+    x += canvas_string_width(canvas, text);
+    canvas_set_font(canvas, FontSecondary);
+    return x;
+}
+
+static uint8_t draw_plain(Canvas* canvas, uint8_t x, uint8_t y, const char* text) {
+    canvas_draw_str(canvas, x, y, text);
+    return x + canvas_string_width(canvas, text);
+}
+
+/* At the right edge; returns where it starts */
+static uint8_t draw_right(Canvas* canvas, uint8_t y, const char* text) {
+    uint8_t x = 127 - canvas_string_width(canvas, text);
+    canvas_draw_str(canvas, x, y, text);
+    return x;
+}
+
+/* Lines of the detail page */
+#define LINE_STATUS 20
+#define LINE_VALUE  34
+#define LINE_MORE   48
+#define LINE_BOTTOM 62
+
+#define TEMP_SIZE 10
+static void format_with_unit(char* out, float celsius, bool fahrenheit) {
+    char temp[TEMP_SIZE - 1];
+    format_temp(temp, sizeof(temp), celsius, fahrenheit);
+    snprintf(out, TEMP_SIZE, "%s%c", temp, fahrenheit ? 'F' : 'C');
+}
+
+static void draw_climate(Canvas* canvas, const NetatmoReading* data, bool fahrenheit) {
+    char text[TEMP_SIZE] = "--";
+    if(data->fields & NetatmoFieldTemp) format_with_unit(text, data->temp_c, fahrenheit);
+    draw_bold(canvas, 2, LINE_VALUE, text);
+    snprintf(text, sizeof(text), "--");
+    if(data->fields & NetatmoFieldHumidity) snprintf(text, sizeof(text), "%u%%", data->humidity);
+    canvas_draw_xbm(canvas, 48, LINE_VALUE - 7, 5, 7, small_drop);
+    draw_bold(canvas, 56, LINE_VALUE, text);
+}
+
+static void draw_co2(Canvas* canvas, const Sensor* sensor, bool high) {
+    char text[12];
+    bool raw = !sensor->co2_ppm;
+    if(raw && !(sensor->data.fields & NetatmoFieldCo2)) {
+        draw_plain(canvas, 2, LINE_MORE, "CO2 --");
+        return;
+    }
+    uint8_t x = draw_plain(canvas, 2, LINE_MORE, raw ? "CO2 raw" : "CO2") + 4;
+    snprintf(
+        text, sizeof(text), "%lu", (unsigned long)(raw ? sensor->data.co2_raw : sensor->co2_ppm));
+    x = draw_bold(canvas, x, LINE_MORE, text);
+    if(!raw) x = draw_plain(canvas, x + 3, LINE_MORE, "ppm");
+    if(high) { /* white on black */
+        canvas_set_color(canvas, ColorXOR);
+        canvas_draw_box(canvas, 0, LINE_MORE - 9, x + 2, 12);
+        canvas_set_color(canvas, ColorBlack);
+    }
+    format_age(furi_get_tick() - sensor->last_co2, text, sizeof(text));
+    x = draw_right(canvas, LINE_MORE, text);
+    if(!co2_is_recent(sensor)) draw_clock(canvas, x - 8, LINE_MORE - 6);
+}
+
+static void draw_wind(Canvas* canvas, const Sensor* sensor) {
+    const NetatmoReading* data = &sensor->data;
+    char text[24];
+    if(!(data->fields & NetatmoFieldWind)) {
+        draw_plain(canvas, 2, LINE_VALUE, "--");
+        return;
+    }
+    snprintf(text, sizeof(text), "%.1f", (double)data->wind_kmh);
+    draw_plain(canvas, draw_bold(canvas, 2, LINE_VALUE, text) + 3, LINE_VALUE, "km/h");
+    /* The arrow points where the wind blows to, while the text says where it comes from. */
+    draw_wind_rose(canvas, 78, 33, 8, (int32_t)data->wind_dir_deg + 180);
+    snprintf(text, sizeof(text), "max %.1f", (double)sensor->wind_max_kmh);
+    draw_plain(canvas, 2, LINE_MORE, text);
+    snprintf(
+        text, sizeof(text), "%s %u", wind_dir_cardinal(data->wind_dir_deg), data->wind_dir_deg);
+    draw_right(canvas, LINE_MORE, text);
+}
+
+/* Room and target temperature, and below them the valve: its own temperature, the demand for
+ * heat, and how far it is open */
+static void draw_valve(Canvas* canvas, const NetatmoReading* data, bool fahrenheit) {
+    const NetatmoValve* valve = &data->valve;
+    char text[20], temp[TEMP_SIZE];
+    format_with_unit(temp, data->temp_c, fahrenheit);
+    uint8_t x = draw_bold(canvas, 2, LINE_VALUE, temp);
+    format_with_unit(temp, valve->target * 0.1f, fahrenheit);
+    snprintf(text, sizeof(text), "to %s", temp);
+    draw_plain(canvas, x + 5, LINE_VALUE, text);
+    format_with_unit(temp, valve->at_valve * 0.1f, fahrenheit);
+    draw_kind(canvas, 2, LINE_MORE - 8, NetatmoKindValve, false);
+    draw_plain(canvas, 14, LINE_MORE, temp);
+    draw_system(canvas, 48, LINE_MORE - 8, NetatmoSystemHeating, false);
+    snprintf(text, sizeof(text), "%u%%", valve->demand);
+    draw_plain(canvas, 58, LINE_MORE, text);
+    snprintf(text, sizeof(text), "open --");
+    if(valve->open != NETATMO_OPEN_UNKNOWN) {
+        snprintf(text, sizeof(text), "open %u%%", valve->open);
+    }
+    draw_right(canvas, LINE_MORE, text);
+}
+
+/* Base to module: how well the module hears its base */
+static void draw_link_db(Canvas* canvas, uint8_t y, int8_t link_db) {
+    char text[12] = "none";
+    if(link_db > NETATMO_NO_SIGNAL) snprintf(text, sizeof(text), "%d dB", link_db);
+    draw_direction(canvas, 2, y, false);
+    draw_plain(canvas, 10, y, text);
+}
+
+/* Like the top line of a phone: how well module and base hear each other, and the battery */
+static void draw_status(Canvas* canvas, const Sensor* sensor) {
+    const NetatmoReading* data = &sensor->data;
+    char text[12] = "--";
+    if(data->fields & NetatmoFieldLink) draw_link_db(canvas, LINE_STATUS, data->link_db);
+    /* Module to base: the share of answers it heard */
+    draw_direction(canvas, 48, LINE_STATUS, true);
+    if(base_hears_known(sensor)) {
+        snprintf(text, sizeof(text), "%u%%", 100 - missed_percent(sensor));
+    }
+    draw_plain(canvas, 56, LINE_STATUS, text);
+    if(!(data->fields & NetatmoFieldBattery)) return;
+    bool known = netatmo_kind_info(data->kind)->percent_known;
+    if(known) {
+        snprintf(text, sizeof(text), "%u%%", netatmo_battery_percent(data));
+        canvas_draw_str_aligned(canvas, 111, LINE_STATUS, AlignRight, AlignBottom, text);
+        draw_battery(canvas, 113, LINE_STATUS - 7, netatmo_battery_level(data));
+    }
+    snprintf(
+        text, sizeof(text), "%u.%02uV", data->battery_mv / 1000, data->battery_mv % 1000 / 10);
+    draw_right(canvas, known ? LINE_VALUE : LINE_STATUS, text);
+}
+
+/* The modules of a base station.  The caller holds the mutex. */
+void find_modules(const App* app, const NetatmoReading* base, BaseModules* modules) {
+    for(uint8_t link = 0; link < base->link_count; ++link) {
+        const Sensor* module = linked_sensor(app, base, link);
+        modules->kinds[link] = module ? module->data.kind : NetatmoKindModule;
+        modules->heard[link] = HEARD_UNKNOWN;
+        if(module && base_hears_known(module)) {
+            modules->heard[link] = 100 - missed_percent(module);
+        }
+    }
+}
+
+/* Their types, and how many of their answers the base heard, in the space from y = 14 to 53;
+ * large if there is room */
+void draw_modules(
+    Canvas* canvas,
+    const NetatmoReading* base,
+    const BaseModules* modules,
+    bool large) {
+    const uint8_t count = base->link_count;
+    const bool shares = count <= 10; /* else there is only room for a mark */
+    const uint8_t columns = shares ? 5 : 8;
+    const uint8_t width = !shares ? 16 : count <= 4 ? 32 : 25;
+    const uint8_t left = (128 - MIN(count, columns) * width) / 2;
+    large = large && count <= columns;
+    const uint8_t size = large ? 18 : 9;
+    const uint8_t top = large ? 17 : count <= columns ? 21 : 15;
+    canvas_set_font(canvas, large && count <= 4 ? FontPrimary : FontSecondary);
+    for(uint8_t i = 0; i < count; ++i) {
+        const uint8_t value = base->links[i].value;
+        const uint8_t heard = modules->heard[i];
+        const uint8_t x = left + i % columns * width;
+        const uint8_t y = top + i / columns * (shares ? 20 : 13);
+        if(!shares) {
+            draw_kind(canvas, x, y, modules->kinds[i], false);
+            bool missed = value == NETATMO_POLL_MISSED || (heard != HEARD_UNKNOWN && heard < 100);
+            if(missed) canvas_draw_str(canvas, x + 11, y + 8, "!");
+            continue;
+        }
+        draw_kind(canvas, x + (width - size) / 2, y, modules->kinds[i], large);
+        char text[8];
+        if(heard != HEARD_UNKNOWN) {
+            snprintf(text, sizeof(text), "%u%%", heard);
+        } else if(value == NETATMO_POLL_HEARD || value == NETATMO_POLL_MISSED) {
+            /* The Flipper does not receive the module: only the last poll */
+            snprintf(text, sizeof(text), value == NETATMO_POLL_HEARD ? "yes" : "no");
+        } else {
+            snprintf(text, sizeof(text), "%02X", value); /* unknown meaning */
+        }
+        canvas_draw_str_aligned(
+            canvas, x + width / 2, y + size + (large ? 11 : 9), AlignCenter, AlignBottom, text);
+    }
+}
+
+/* The Flipper's signal, the dish, and the number of frames; at the left the offset of a
+ * clock or else the sync word, then the firmware, or the system of a base */
+static void draw_bottom(Canvas* canvas, const Sensor* sensor) {
+    const NetatmoReading* data = &sensor->data;
+    char text[24];
+    snprintf(text, sizeof(text), "#%lu", (unsigned long)sensor->frames);
+    uint8_t right = draw_right(canvas, LINE_BOTTOM, text) - 12;
+    canvas_draw_xbm(canvas, right, LINE_BOTTOM - 8, 8, 8, dish);
+    snprintf(text, sizeof(text), "%d dBm", sensor->rssi);
+    right -= canvas_string_width(canvas, text) + 3;
+    canvas_draw_str(canvas, right, LINE_BOTTOM, text);
+
+    char part[12]; /* the more important one, if there is no room for both */
+    if(data->clock) {
+        netatmo_offset_format(sensor->clock_offset, part, sizeof(part));
+        snprintf(text, sizeof(text), "offset %s", part);
+    } else {
+        snprintf(part, sizeof(part), "%04X", data->sync);
+        snprintf(text, sizeof(text), "%s", part);
+        if(data->fields & NetatmoFieldFirmware) {
+            snprintf(text, sizeof(text), "%s fw%u", part, data->firmware);
+        }
+    }
+    const uint8_t icon_width = sensor->system ? 16 : 0;
+    bool fits = 2 + canvas_string_width(canvas, text) + icon_width + 3 <= right;
+    uint8_t x = draw_plain(canvas, 2, LINE_BOTTOM, fits ? text : part) + 3;
+    draw_system(canvas, x, LINE_BOTTOM - 8, sensor->system, false);
+}
+
+void draw_detail(Canvas* canvas, void* context) {
+    App* app = app_from_model(context);
+    Sensor sensor = {0};
+    bool valid = false;
+
+    furi_mutex_acquire(app->mutex, FuriWaitForever);
+    if(app->sensor_count > 0 && app->selected < app->sensor_count) {
+        sensor = *app->sensors[app->selected];
+        valid = true;
+    }
+    BaseModules modules;
+    if(sensor.data.kind == NetatmoKindBase) find_modules(app, &sensor.data, &modules);
+    char device[NETATMO_NAME_SIZE];
+    format_device(app, sensor.data.id, device, sizeof(device));
+    furi_mutex_release(app->mutex);
+
+    canvas_clear(canvas);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_set_font(canvas, FontPrimary);
+
+    if(!valid) {
+        canvas_draw_str_aligned(canvas, 64, 32, AlignCenter, AlignBottom, "No sensor selected");
+        return;
+    }
+
+    const NetatmoReading* data = &sensor.data;
+    char line[40];
+
+    /* The age takes the same room up to 59 minutes, so that the kind does not move. */
+    char age[8];
+    format_age(sensor_age(&sensor), age, sizeof(age));
+    snprintf(line, sizeof(line), "%s %3s", netatmo_kind_info(data->kind)->name, age);
+    draw_bar(canvas, device, line, sensor_age(&sensor) > RECENT_MS);
+
+    switch(data->kind) {
+    case NetatmoKindIndoor:
+    case NetatmoKindOutdoor:
+        draw_climate(canvas, data, app->fahrenheit);
+        if(data->kind == NetatmoKindIndoor) draw_co2(canvas, &sensor, co2_is_high(app, &sensor));
+        break;
+    case NetatmoKindWind:
+        draw_wind(canvas, &sensor);
+        break;
+    case NetatmoKindRain:
+        snprintf(line, sizeof(line), "Count %u (tips?)", data->rain_count);
+        draw_plain(canvas, 2, LINE_VALUE, line);
+        draw_plain(canvas, 2, LINE_MORE, "Rain ? mm");
+        break;
+    case NetatmoKindValve:
+        draw_valve(canvas, data, app->fahrenheit);
+        break;
+    case NetatmoKindThermostat: {
+        uint8_t x = draw_plain(canvas, 2, LINE_VALUE, "Target") + 4;
+        format_with_unit(line, data->valve.target * 0.1f, app->fahrenheit);
+        draw_bold(canvas, x, LINE_VALUE, line);
+        draw_plain(canvas, 2, LINE_MORE, "Room not known yet");
+        break;
+    }
+    case NetatmoKindBase:
+        draw_modules(canvas, data, &modules, false);
+        break;
+    case NetatmoKindOther:
+        /* The bytes fill the lines above; equal widths make them easy to compare. */
+        canvas_set_font(canvas, FontKeyboard);
+        draw_raw(canvas, data);
+        canvas_set_font(canvas, FontSecondary);
+        if(data->fields & NetatmoFieldLink) draw_link_db(canvas, 50, data->link_db);
+        break;
+    default:
+        draw_plain(canvas, 2, LINE_VALUE, "Waiting for a full");
+        draw_plain(canvas, 2, LINE_MORE, "reading (minutes)");
+        break;
+    }
+
+    if(data->kind != NetatmoKindOther && data->kind != NetatmoKindBase) {
+        draw_status(canvas, &sensor);
+    }
+    draw_bottom(canvas, &sensor);
+}
+
+bool detail_input_callback(InputEvent* event, void* context) {
+    App* app = context;
+
+    if(event->key == InputKeyBack) {
+        if(event->type == InputTypeShort || event->type == InputTypeLong) {
+            refresh_view(app->view_main);
+            view_dispatcher_switch_to_view(app->dispatcher, ViewIdMain);
+            return true;
+        }
+        return false;
+    }
+
+    if(event->type == InputTypeShort || event->type == InputTypeRepeat) {
+        switch(event->key) {
+        case InputKeyUp:
+            select_previous(app);
+            refresh_view(app->view_detail);
+            return true;
+        case InputKeyDown:
+            select_next(app);
+            refresh_view(app->view_detail);
+            return true;
+        case InputKeyRight:
+            if(event->type == InputTypeShort) trend_open(app);
+            return true;
+        case InputKeyLeft: {
+            if(event->type != InputTypeShort) return true;
+            furi_mutex_acquire(app->mutex, FuriWaitForever);
+            uint32_t id = 0;
+            if(app->selected < app->sensor_count) {
+                const NetatmoReading* data = &app->sensors[app->selected]->data;
+                /* A calibrated one is indoor, even before its first full reading. */
+                if(data->kind == NetatmoKindIndoor || calibration_find(app, data->id)) {
+                    id = data->id;
+                }
+            }
+            furi_mutex_release(app->mutex);
+            if(id) calibrate_open(app, id, true);
+            return true;
+        }
+        default:
+            break;
+        }
+    } else if(event->type == InputTypeLong && event->key == InputKeyOk) {
+        device_open(app);
+        return true;
+    }
+
+    return false;
+}
