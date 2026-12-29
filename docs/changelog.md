@@ -1,4 +1,4 @@
-Unreleased:
+v2.0:
 
 - New name: Flipatmo. Delete the old `netatmo_weather.fap`; readings and settings are taken over.
 - Choose the devices to show and save: all, one home or a single device, in Config or by holding OK on the details.
