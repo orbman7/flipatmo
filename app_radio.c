@@ -262,7 +262,7 @@ void radio_start(App* app) {
     app->radio_ok = true;
 
     app->rx_running = true;
-    app->rx_thread = furi_thread_alloc_ex("NetatmoRx", 4096, rx_thread_callback, app);
+    app->rx_thread = furi_thread_alloc_ex("NetatmoRx", 2048, rx_thread_callback, app);
     furi_thread_set_priority(app->rx_thread, FuriThreadPriorityHigh);
     furi_thread_start(app->rx_thread);
 }

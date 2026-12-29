@@ -3,6 +3,7 @@ Unreleased:
 - Rain gauge (experimental): count and battery voltage; what one count means in mm is not known yet.
 - CO2 calibration: fresh air counts as 430 ppm instead of 420.
 - The weekly CO2 calibration lowers the values by 20 ppm at most.
+- Uses less memory, above all with trends or the history report open.
 
 v1.4:
 

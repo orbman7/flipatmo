@@ -48,7 +48,7 @@ static void scan_start(App* app, uint32_t id, uint8_t first, uint8_t last, bool 
     app->scan_last = last;
     app->scan_auto = automatic;
     app->scan_busy = true;
-    app->scan_thread = furi_thread_alloc_ex("NetatmoScan", 3072, scan_thread_callback, app);
+    app->scan_thread = furi_thread_alloc_ex("NetatmoScan", 2048, scan_thread_callback, app);
     furi_thread_set_priority(app->scan_thread, FuriThreadPriorityLow);
     furi_thread_start(app->scan_thread);
 }

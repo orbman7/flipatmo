@@ -73,6 +73,7 @@ static Widget* about_alloc(void) {
 static void tick_event_callback(void* context) {
     App* app = context;
     scan_finish(app);
+    history_finish(app);
     prune_at_start(app);
     arrange_sensors(app);
     if(app->trend) trend_update(app);

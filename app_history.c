@@ -167,13 +167,18 @@ static void history_stop(App* app) {
     app->history_cancel = false;
 }
 
+/* Called regularly: a finished thread would keep its memory. */
+void history_finish(App* app) {
+    if(!app->history_busy) history_stop(app);
+}
+
 /* Builds app->report if there is one, otherwise app->trend_new. */
 static void history_start(App* app) {
     memcpy(app->history_cal, app->co2_cal, sizeof(app->history_cal));
     app->history_cal_count = app->co2_cal_count;
     app->history_busy = true;
     app->history_thread =
-        furi_thread_alloc_ex("NetatmoHistory", 3072, history_thread_callback, app);
+        furi_thread_alloc_ex("NetatmoHistory", 2048, history_thread_callback, app);
     furi_thread_set_priority(app->history_thread, FuriThreadPriorityLow);
     furi_thread_start(app->history_thread);
 }

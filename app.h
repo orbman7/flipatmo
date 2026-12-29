@@ -445,6 +445,7 @@ void report_open(App* app);
 void report_close(App* app);
 void draw_report(Canvas* canvas, void* context);
 bool report_input_callback(InputEvent* event, void* context);
+void history_finish(App* app);
 void trend_update(App* app);
 void trend_open(App* app);
 void trend_close(App* app);
