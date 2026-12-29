@@ -98,7 +98,7 @@ at a wrong time zone or summer time.
 ### Locate module
 
 The bar shows how strong the signal of each device is at the Flipper: the longer, the closer it
-probably is. The arrow marks the strongest one. Walk slowly, as a new position can take half a
+probably is. A crosshair marks the strongest one. Walk slowly, as a new position can take half a
 minute to show. The bar is empty if the device was not heard for 30 seconds.
 
 ### Choose the devices

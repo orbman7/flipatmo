@@ -394,13 +394,8 @@ static void draw_signal_bar(Canvas* canvas, uint8_t x, uint8_t text_y, const Sen
     if(in_reach(NULL, sensor)) canvas_draw_box(canvas, x + 1, text_y - 6, length, 5);
 }
 
-/* At the right edge, pointing left to the value: this device is the nearest. */
-static void draw_nearest(Canvas* canvas, uint8_t text_y) {
-    for(uint8_t i = 0; i < 3; ++i) {
-        canvas_draw_line(canvas, 122 + i, text_y - 4 - i, 122 + i, text_y - 4 + i);
-    }
-    canvas_draw_line(canvas, 125, text_y - 4, 127, text_y - 4);
-}
+/* 7x7 crosshair for the nearest device, a small one of that on the screensavers */
+static const uint8_t small_crosshair[] = {0x08, 0x1c, 0x22, 0x6b, 0x22, 0x1c, 0x08};
 
 static void draw_sensor_row(
     Canvas* canvas,
@@ -448,7 +443,7 @@ static void draw_sensor_row(
     /* The value ends at the right edge, 6 pixels per character.  A smaller
      * percent sign than the font's leaves 3 more pixels on the left. */
     uint8_t value_x = 56 + pad * 6;
-    if(reading_mode == ListReadingSignal) value_x -= 2; /* room for the arrow */
+    if(reading_mode == ListReadingSignal) value_x -= 2; /* room for the crosshair */
     uint8_t clock_gap = old && pad ? 1 : 0;
     value_x -= clock_gap;
     if(reading_mode == ListReadingValue && sensor->data.kind == NetatmoKindValve) {
@@ -502,7 +497,7 @@ static void draw_sensor_row(
     if(old) {
         canvas_draw_xbm(canvas, 122, text_y - 6, 6, 6, small_clock);
     } else if(nearest) {
-        draw_nearest(canvas, text_y);
+        canvas_draw_xbm(canvas, 121, text_y - 7, 7, 7, small_crosshair);
     }
 
     if(selected) {
