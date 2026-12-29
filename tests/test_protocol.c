@@ -911,6 +911,17 @@ int main(void) {
         assert(!strcmp(name, "123456789012"));
     }
 
+    /* Only one home or one device */
+    assert(netatmo_home(0x015A9102) == 0x005A907E && netatmo_home(0x005A907E) == 0x005A907E);
+    assert(!netatmo_home(0x025A9102) && !netatmo_home(0x015A9002) && !netatmo_home(0));
+    assert(netatmo_is_chosen(0, 0x015A9102) && netatmo_is_chosen(0, 0x12345678));
+    assert(netatmo_is_chosen(0x005A907E, 0x005A907E) && netatmo_is_chosen(0x005A907E, 0x015A9102));
+    assert(
+        !netatmo_is_chosen(0x005A907E, 0x015B9102) && !netatmo_is_chosen(0x005A907E, 0x12345678));
+    assert(
+        netatmo_is_chosen(0x015A9102, 0x015A9102) && !netatmo_is_chosen(0x015A9102, 0x015A9103));
+    assert(!netatmo_is_chosen(0x015A9102, 0x005A907E));
+
     /* Blocked devices */
     {
         volatile uint32_t blocked[4];

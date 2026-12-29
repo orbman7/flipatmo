@@ -54,6 +54,55 @@ static void config_bases_changed(VariableItem* item) {
     if(!config_save(app)) notification_message(app->notifications, &sequence_error);
 }
 
+/* --- Devices: all, one home or one device --- */
+
+/* The label asks for OK while the shown value is not set yet. */
+static void config_show_devices(App* app) {
+    const uint32_t id = app->targets[variable_item_get_current_value_index(app->config_devices)];
+    char name[NETATMO_NAME_SIZE];
+    char text[8];
+    if(id == netatmo_home(id)) {
+        format_target(app, id, name, sizeof(name)); /* also "All" */
+    } else {
+        format_device_short(app, id, name, sizeof(name));
+    }
+    snprintf(text, sizeof(text), "%.7s", name);
+    variable_item_set_item_label(
+        app->config_devices, id == app->only ? "Devices" : "Set devices?");
+    variable_item_set_current_value_text(app->config_devices, text);
+}
+
+static void config_devices_changed(VariableItem* item) {
+    config_show_devices(variable_item_get_context(item));
+}
+
+/* Returns the index of a target, which is added if it is new. */
+static uint8_t target_add(App* app, uint32_t id) {
+    uint8_t i = 0;
+    while(i < app->target_count && app->targets[i] != id)
+        i++;
+    if(i == app->target_count) app->targets[app->target_count++] = id;
+    return i;
+}
+
+/* Offers all, then each home followed by its modules, as in the list. */
+static void config_devices_reset(App* app) {
+    app->target_count = 0;
+    target_add(app, 0);
+    if(app->only) {
+        if(netatmo_home(app->only)) target_add(app, netatmo_home(app->only));
+        target_add(app, app->only);
+    }
+    for(uint8_t i = 0; i < app->sensor_count; ++i) {
+        const uint32_t id = app->sensors[i].data.id;
+        if(netatmo_home(id)) target_add(app, netatmo_home(id));
+        target_add(app, id);
+    }
+    variable_item_set_values_count(app->config_devices, app->target_count);
+    variable_item_set_current_value_index(app->config_devices, target_add(app, app->only));
+    config_show_devices(app);
+}
+
 static void config_region_changed(VariableItem* item) {
     App* app = variable_item_get_context(item);
     app->region_us = variable_item_get_current_value_index(item) == 1;
@@ -229,8 +278,54 @@ static void config_module_changed(VariableItem* item) {
     config_show_module(variable_item_get_context(item));
 }
 
+/* Offers the indoor modules in the list, starting at the selected one, and other
+ * calibrated ones, so that their calibration can be deleted.  With an ID it starts at
+ * that one. */
+static void config_modules_reset(App* app, uint32_t id) {
+    uint8_t current = 0;
+    app->indoor_count = 0;
+    furi_mutex_acquire(app->mutex, FuriWaitForever);
+    for(uint8_t i = 0; i < app->sensor_count; ++i) {
+        if(app->sensors[i].data.kind != NetatmoKindIndoor) continue;
+        if(i == app->selected) current = app->indoor_count;
+        app->indoor_ids[app->indoor_count++] = app->sensors[i].data.id;
+    }
+    for(uint8_t i = 0; i < app->co2_cal_count; ++i) {
+        if(!is_shown(app, app->co2_cal[i].id)) continue;
+        uint8_t j = 0;
+        while(j < app->indoor_count && app->indoor_ids[j] != app->co2_cal[i].id)
+            j++;
+        if(j == app->indoor_count) app->indoor_ids[app->indoor_count++] = app->co2_cal[i].id;
+    }
+    furi_mutex_release(app->mutex);
+    for(uint8_t i = 0; i < app->indoor_count; ++i) {
+        if(app->indoor_ids[i] == id) current = i;
+    }
+    variable_item_set_values_count(app->config_module, app->indoor_count ? app->indoor_count : 1);
+    variable_item_set_current_value_index(app->config_module, current);
+    config_show_module(app);
+}
+
+static void config_devices_set(App* app) {
+    const uint32_t id = app->targets[variable_item_get_current_value_index(app->config_devices)];
+    if(id == app->only) return;
+    const bool ok = only_set(app, id);
+    notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
+    config_show_devices(app);
+    config_modules_reset(app, 0);
+}
+
+void config_open(App* app, uint32_t id) {
+    config_modules_reset(app, id);
+    config_devices_reset(app);
+    config_show_blocked(app, true);
+    prune_reset(app);
+    view_dispatcher_switch_to_view(app->dispatcher, ViewIdConfig);
+}
+
 static void config_enter(void* context, uint32_t index) {
     App* app = context;
+    if(index == ConfigItemDevices) config_devices_set(app);
     if(index == ConfigItemBlocked) config_ask_unblock(app);
     if(index == ConfigItemPrune) prune_ask(app);
     if(index == ConfigItemHistory) report_open(app);
@@ -247,37 +342,6 @@ static void config_enter(void* context, uint32_t index) {
     }
 }
 
-/* Offers the indoor modules in the list, starting at the selected one, and other
- * calibrated ones, so that their calibration can be deleted.  With an ID it starts at
- * that one. */
-void config_open(App* app, uint32_t id) {
-    uint8_t current = 0;
-    app->indoor_count = 0;
-    furi_mutex_acquire(app->mutex, FuriWaitForever);
-    for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        if(app->sensors[i].data.kind != NetatmoKindIndoor) continue;
-        if(i == app->selected) current = app->indoor_count;
-        app->indoor_ids[app->indoor_count++] = app->sensors[i].data.id;
-    }
-    for(uint8_t i = 0; i < app->co2_cal_count; ++i) {
-        if(is_blocked(app, app->co2_cal[i].id)) continue;
-        uint8_t j = 0;
-        while(j < app->indoor_count && app->indoor_ids[j] != app->co2_cal[i].id)
-            j++;
-        if(j == app->indoor_count) app->indoor_ids[app->indoor_count++] = app->co2_cal[i].id;
-    }
-    furi_mutex_release(app->mutex);
-    for(uint8_t i = 0; i < app->indoor_count; ++i) {
-        if(app->indoor_ids[i] == id) current = i;
-    }
-    variable_item_set_values_count(app->config_module, app->indoor_count ? app->indoor_count : 1);
-    variable_item_set_current_value_index(app->config_module, current);
-    config_show_module(app);
-    config_show_blocked(app, true);
-    prune_reset(app);
-    view_dispatcher_switch_to_view(app->dispatcher, ViewIdConfig);
-}
-
 static uint32_t config_back(void* context) {
     UNUSED(context);
     return ViewIdMain;
@@ -291,6 +355,11 @@ VariableItemList* config_list_alloc(App* app) {
     item = variable_item_list_add(list, "Frequency", 2, config_region_changed, app);
     variable_item_set_current_value_index(item, app->region_us ? 1 : 0);
     variable_item_set_current_value_text(item, app->region_us ? "US 916" : "EU 868");
+    app->config_devices = variable_item_list_add(list, "Devices", 1, config_devices_changed, app);
+    item = variable_item_list_add(list, "Hide bases", 2, config_bases_changed, app);
+    variable_item_set_current_value_index(item, app->hide_bases ? 1 : 0);
+    variable_item_set_current_value_text(item, app->hide_bases ? "On" : "Off");
+    app->config_blocked = variable_item_list_add(list, "Blocked", 1, config_blocked_changed, app);
     app->config_module = variable_item_list_add(list, "CO2 calib.", 1, config_module_changed, app);
     item = variable_item_list_add(
         list,
@@ -306,10 +375,6 @@ VariableItemList* config_list_alloc(App* app) {
     item = variable_item_list_add(list, "Screensaver", SAVER_COUNT, config_saver_changed, app);
     variable_item_set_current_value_index(item, app->saver_index);
     config_show_saver(item, app->saver_index);
-    item = variable_item_list_add(list, "Hide bases", 2, config_bases_changed, app);
-    variable_item_set_current_value_index(item, app->hide_bases ? 1 : 0);
-    variable_item_set_current_value_text(item, app->hide_bases ? "On" : "Off");
-    app->config_blocked = variable_item_list_add(list, "Blocked", 1, config_blocked_changed, app);
     app->config_prune =
         variable_item_list_add(list, "Purge after", PRUNE_COUNT, prune_changed, app);
     prune_reset(app);

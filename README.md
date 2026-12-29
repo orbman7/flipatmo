@@ -9,6 +9,7 @@ transmits.
 - Shows **temperature, humidity, CO2 and wind**, with battery and link of each module.
 - Saves the readings as **CSV files**, and shows **trends** and a **history report** from them.
 - Works as a **display**: a [screensaver](#screensaver) shows the values in large digits.
+- Shows **all devices** in reach, or [only your home](#choose-the-devices).
 - Helps to **locate a module**, and to find out which one has a bad link to its base station.
 - Warns about a **high CO2 level** on the screen and with a beep.
 
@@ -39,7 +40,8 @@ Copy the `.fap` file from
 firmware and Unleashed) to `apps/Sub-GHz/` on the SD card. For other firmware, [build it
 yourself](#build-and-test).
 
-Devices appear in the list by themselves, also those of neighbours. Until its first reading
+Devices appear in the list by themselves, also those of neighbours, unless you [choose which
+ones](#choose-the-devices). Until its first reading
 arrives, which can take a few minutes, a module shows `waiting`. The app only receives and saves
 while it is open.
 
@@ -53,7 +55,7 @@ while it is open.
 | Left (details) | Open the [CO2 calibration](#co2-calibration) of an indoor module |
 | Back | Go back; in the list, close the app after a question |
 | Hold OK (list) | Clear the list; saved readings stay |
-| Hold OK (details) | [Name, remove or block](#names-and-blocked-devices) the device |
+| Hold OK (details) | Menu of the device: [show only this one or its home](#choose-the-devices), name, remove or block it |
 
 Each base station is followed by its modules. The letter before an ID is the type: `O` outdoor,
 `I` indoor, `W` wind, `R` rain gauge, `B` base, `V` valve, `T` thermostat, `M` module without a reading yet, `?`
@@ -99,27 +101,42 @@ The bar shows how strong the signal of each device is at the Flipper: the longer
 probably is. The arrow marks the strongest one. Walk slowly, as a new position can take half a
 minute to show. The bar is empty if the device was not heard for 30 seconds.
 
-### Names and blocked devices
+### Choose the devices
+
+By default, the app shows and saves everything it receives, which is good for exploring. To use it
+as a display for your own home, limit it to:
+
+- **a home**: a base station with all its modules, or
+- **a single device**.
+
+Hold OK on the details of a device and choose *Show only this home* or *Show only this device*, or
+use *Devices* in [Config](#config). Everything else is then neither shown nor saved, and also left
+out of trends and history report. The first screen shows the choice as its title: the name, or `Home
+5A` after the digits that all IDs of that home share (`015A9102`). *Show all devices* ends it. The
+choice stays when the app is closed.
+
+*Block* is the opposite: it hides a single device, for example a neighbour's module, until you
+unblock it in Config. Blocked devices stay hidden whatever you choose above.
+
+### Names
 
 A name of up to 12 characters replaces the ID on the screens, but not in the CSV files. Hold `_`
-on the keyboard for a space.
-
-*Remove* takes a device off the list until its next signal. *Block* does so for good, for
-example with a neighbour's module: it is no longer shown or saved, until you unblock it in
-Config.
+on the keyboard for a space. The name of a base station also stands for its home.
 
 ### Config
 
 - **Temperature**: °C or °F. CSV files always use °C.
 - **Frequency**: `EU 868` (869.0 MHz), or `US 916`, which is **experimental and has never
   received a real station**; reports are welcome.
+- **Devices**: [what to show and save](#choose-the-devices): `All`, a home or a single device. Left
+  and Right only choose, OK sets it. Only devices received so far are offered.
+- **Hide bases**: neither shows nor saves base stations.
+- **Blocked**: choose a blocked device, OK unblocks it.
 - **CO2 calib.**: choose an indoor module, OK opens its [calibration](#co2-calibration).
 - **CO2 alert ppm**: values from this level on are highlighted, 1600 by default.
 - **CO2 beep**: beeps for each value received at or above that level. On by default.
 - **Screensaver**: starts after 30 seconds, 1 (default) or 2 minutes without a key press, or
   never.
-- **Hide bases**: neither shows nor saves base stations.
-- **Blocked**: choose a blocked device, OK unblocks it.
 - **Purge after**: deletes CSV files and calibrations older than this, now and at each start.
   Off by default.
 - **History report**: choose the period, OK opens the [report](#trends-and-history).
@@ -183,7 +200,7 @@ average and lowest value of each kind and when they were received, missed answer
 calibration.
 
 Missed answers come from the rows of the base station, so they are not recorded with *Hide
-bases*.
+bases* or while only a single module is shown.
 
 ### CO2 calibration
 

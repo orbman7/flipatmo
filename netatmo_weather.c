@@ -92,7 +92,9 @@ static bool custom_event_callback(void* context, uint32_t event) {
     while(furi_message_queue_get(app->rx_queue, &frame, 0) == FuriStatusOk) {
         /* It may have been waiting here while its device was blocked. */
         if(is_blocked(app, frame.reading.id)) continue;
+        /* Also of a hidden base: this is shown with its modules. */
         if(frame.reading.kind == NetatmoKindBase) note_answers(app, &frame.reading);
+        if(!is_shown(app, frame.reading.id)) continue;
         if(app->hide_bases && frame.reading.kind == NetatmoKindBase) continue;
         correct_kind(app, &frame.reading);
         if(apply_frame(app, &frame)) {

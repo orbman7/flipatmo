@@ -1,10 +1,27 @@
-/* Naming a device, removing it from the list, blocking and unblocking it. */
+/* Which devices are shown and saved: all, one home or one device, without the blocked ones.
+ * Also the names, and the menu of a device. */
 #include "app.h"
 
 #include <notification/notification_messages.h>
 
 bool is_blocked(const App* app, uint32_t id) {
     return netatmo_is_blocked(app->blocked, BLOCK_MAX, id);
+}
+
+/* Everything else is neither shown nor saved. */
+bool is_shown(const App* app, uint32_t id) {
+    return netatmo_is_chosen(app->only, id) && !is_blocked(app, id);
+}
+
+/* Show and save only this home or device, 0 = all.  False if saving the setting failed. */
+bool only_set(App* app, uint32_t id) {
+    app->only = id;
+    for(uint8_t i = app->sensor_count; i > 0; --i) {
+        const uint32_t other = app->sensors[i - 1].data.id;
+        if(!is_shown(app, other)) remove_device(app, other);
+    }
+    refresh_view(app->view_main);
+    return config_save(app);
 }
 
 /* Replaces one entry and saves the list: (0, id) blocks a device, (id, 0) unblocks it. */
@@ -34,6 +51,18 @@ void format_device(const App* app, uint32_t id, char* out, size_t size) {
         snprintf(out, size, "%s", name);
     } else {
         snprintf(out, size, "%08lX", (unsigned long)id);
+    }
+}
+
+/* Name of what app->only can be, with the same rule for the mutex: "All", "Home 5A" with the
+ * station's byte of the IDs, or a device */
+void format_target(const App* app, uint32_t id, char* out, size_t size) {
+    if(!id) {
+        snprintf(out, size, "All");
+    } else if(id == netatmo_home(id) && !device_name(app, id)) {
+        snprintf(out, size, "Home %02X", (unsigned)(id >> 16 & 0xFF));
+    } else {
+        format_device(app, id, out, size);
     }
 }
 
@@ -164,14 +193,16 @@ void ask_open(App* app, Ask ask) {
     }
     DialogEx* dialog = app->ask_dialog;
     dialog_ex_set_header(dialog, app->ask_header, 64, 4, AlignCenter, AlignTop);
-    dialog_ex_set_text(dialog, asks[ask].text, 64, 33, AlignCenter, AlignCenter);
+    const bool hidden = ask == AskUnblock && !netatmo_is_chosen(app->only, app->device_id);
+    const char* text = hidden ? "Still hidden by \"Devices\"\nin Config." : asks[ask].text;
+    dialog_ex_set_text(dialog, text, 64, 33, AlignCenter, AlignCenter);
     dialog_ex_set_left_button_text(dialog, "Cancel");
     dialog_ex_set_right_button_text(dialog, asks[ask].yes);
     view_set_previous_callback(dialog_ex_get_view(dialog), asks[ask].back);
     view_dispatcher_switch_to_view(app->dispatcher, ViewIdClear);
 }
 
-/* --- Name, remove or block the device of the detail page --- */
+/* --- Menu of the device of the detail page --- */
 
 TextInput* name_input_alloc(void) {
     TextInput* input = text_input_alloc();
@@ -181,19 +212,39 @@ TextInput* name_input_alloc(void) {
 
 typedef enum {
     DeviceKeep, /* first: holding OK a little too long is easy */
+    DeviceOnlyModule,
+    DeviceOnlyHome,
+    DeviceShowAll,
     DeviceSetName,
-    DeviceDeleteName, /* only with a name */
+    DeviceDeleteName,
     DeviceRemove,
     DeviceBlock,
     DeviceOptionCount,
 } DeviceOption;
+
+/* What makes sense for this device now.  Returns the number of options. */
+static uint8_t device_options(const App* app, bool named, DeviceOption* options) {
+    const uint32_t id = app->device_id;
+    const uint32_t home = netatmo_home(id);
+    uint8_t count = 0;
+    options[count++] = DeviceKeep;
+    if(id != home && app->only != id) options[count++] = DeviceOnlyModule;
+    if(home && app->only != home) options[count++] = DeviceOnlyHome;
+    if(app->only) options[count++] = DeviceShowAll;
+    options[count++] = DeviceSetName;
+    if(named) options[count++] = DeviceDeleteName;
+    options[count++] = DeviceRemove;
+    /* Blocking the only device would leave nothing to show. */
+    if(app->only != id || id == home) options[count++] = DeviceBlock;
+    return count;
+}
 
 void device_open(App* app) {
     furi_mutex_acquire(app->mutex, FuriWaitForever);
     app->device_id = app->selected < app->sensor_count ? app->sensors[app->selected].data.id : 0;
     furi_mutex_release(app->mutex);
     if(!app->device_id) return;
-    app->device_option = DeviceKeep;
+    app->device_option = 0;
     view_dispatcher_switch_to_view(app->dispatcher, ViewIdDevice);
 }
 
@@ -217,16 +268,22 @@ void draw_device(Canvas* canvas, void* context) {
     canvas_draw_line(canvas, 0, 12, 127, 12);
     canvas_set_font(canvas, FontSecondary);
 
-    const char* options[DeviceOptionCount];
-    uint8_t count = 0;
-    options[count++] = "Keep it";
-    options[count++] = named ? "Change name" : "Set name";
-    if(named) options[count++] = "Delete name";
-    options[count++] = "Remove until its next signal";
-    options[count++] = "Block permanently";
-    uint8_t selected = app->device_option;
-    if(!named && selected > DeviceDeleteName) selected--;
-    draw_options(canvas, options, count, selected);
+    const char* const texts[DeviceOptionCount] = {
+        [DeviceKeep] = "Keep it",
+        [DeviceOnlyModule] = "Show only this device",
+        [DeviceOnlyHome] = "Show only this home",
+        [DeviceShowAll] = "Show all devices",
+        [DeviceSetName] = named ? "Change name" : "Set name",
+        [DeviceDeleteName] = "Delete name",
+        [DeviceRemove] = "Remove until its next signal",
+        [DeviceBlock] = "Block permanently",
+    };
+    DeviceOption options[DeviceOptionCount];
+    const char* lines[DeviceOptionCount];
+    const uint8_t count = device_options(app, named, options);
+    for(uint8_t i = 0; i < count; ++i)
+        lines[i] = texts[options[i]];
+    draw_options(canvas, lines, count, app->device_option);
 }
 
 bool device_input_callback(InputEvent* event, void* context) {
@@ -235,14 +292,11 @@ bool device_input_callback(InputEvent* event, void* context) {
     if(event->type != InputTypeShort && !(back && event->type == InputTypeLong)) return false;
 
     bool named = device_name(app, app->device_id) != NULL;
-    uint8_t option = app->device_option;
-    int8_t step = event->key == InputKeyUp ? DeviceOptionCount - 1 : event->key == InputKeyDown;
-    if(step) {
-        do {
-            option = (option + step) % DeviceOptionCount;
-        } while(option == DeviceDeleteName && !named);
-    }
-    app->device_option = option;
+    DeviceOption options[DeviceOptionCount];
+    const uint8_t count = device_options(app, named, options);
+    if(event->key == InputKeyUp) app->device_option = (app->device_option + count - 1) % count;
+    if(event->key == InputKeyDown) app->device_option = (app->device_option + 1) % count;
+    const DeviceOption option = options[app->device_option];
     refresh_view(app->view_device);
     if(back || (event->key == InputKeyOk && option == DeviceKeep)) {
         refresh_view(app->view_detail);
@@ -250,12 +304,19 @@ bool device_input_callback(InputEvent* event, void* context) {
         return true;
     }
     if(event->key != InputKeyOk) return true;
-    if(option == DeviceSetName) {
+    if(option == DeviceOnlyModule || option == DeviceOnlyHome || option == DeviceShowAll) {
+        const uint32_t only = option == DeviceOnlyModule ? app->device_id :
+                              option == DeviceOnlyHome   ? netatmo_home(app->device_id) :
+                                                           0;
+        const bool ok = only_set(app, only);
+        notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
+        view_dispatcher_switch_to_view(app->dispatcher, ViewIdMain);
+    } else if(option == DeviceSetName) {
         name_open(app);
     } else if(option == DeviceDeleteName) {
         bool ok = name_store(app, app->device_id, "");
         notification_message(app->notifications, ok ? &sequence_success : &sequence_error);
-        app->device_option = DeviceSetName; /* there is nothing to delete now */
+        app->device_option--; /* there is nothing to delete now */
         refresh_view(app->view_device);
     } else if(option == DeviceRemove) {
         remove_device(app, app->device_id);

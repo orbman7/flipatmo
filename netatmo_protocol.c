@@ -978,6 +978,15 @@ static void open_slot(NetatmoStream* stream) {
     slot->acc = 0;
 }
 
+uint32_t netatmo_home(uint32_t id) {
+    const uint32_t base = (id & 0x00FF0000) | 0x0000907E;
+    return id == base || (id & 0xFF00FF00) == 0x01009100 ? base : 0;
+}
+
+bool netatmo_is_chosen(uint32_t only, uint32_t id) {
+    return !only || id == only || netatmo_home(id) == only;
+}
+
 bool netatmo_is_blocked(const volatile uint32_t* blocked, uint8_t max, uint32_t id) {
     if(!id) return false;
     for(uint8_t i = 0; i < max; ++i) {

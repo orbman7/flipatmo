@@ -35,6 +35,7 @@
 #define CO2_CAL_PATH    APP_DATA_PATH("co2.txt")
 #define BLOCK_MAX       32
 #define BLOCK_PATH      APP_DATA_PATH("blocked.txt")
+#define TARGET_MAX      (1 + 2 * (SENSOR_MAX + 1)) /* all, homes and modules */
 #define NAME_MAX_COUNT  32
 #define NAME_PATH       APP_DATA_PATH("names.txt")
 
@@ -94,12 +95,13 @@ typedef enum {
 typedef enum {
     ConfigItemTemp,
     ConfigItemRegion,
+    ConfigItemDevices,
+    ConfigItemHideBases,
+    ConfigItemBlocked,
     ConfigItemCalibrate,
     ConfigItemAlert,
     ConfigItemBeep,
     ConfigItemSaver,
-    ConfigItemHideBases,
-    ConfigItemBlocked,
     ConfigItemPrune,
     ConfigItemHistory,
     ConfigItemDelete,
@@ -181,6 +183,9 @@ typedef struct {
     uint32_t device_id; /* which one; also for unblocking */
     uint8_t device_option;
     VariableItem* config_blocked;
+    VariableItem* config_devices;
+    uint32_t targets[TARGET_MAX]; /* offered there, see `only` */
+    uint8_t target_count;
     Widget* about;
     NotificationApp* notifications;
 
@@ -221,6 +226,10 @@ typedef struct {
     /* Changed by the GUI thread only, one entry at a time, and read by all others
      * without a lock; 0 = unused. */
     volatile uint32_t blocked[BLOCK_MAX];
+
+    /* Show and save only this home or device, see netatmo_is_chosen().  Changed by the app
+     * thread only. */
+    volatile uint32_t only;
 
     /* Changed by the app thread only, with the mutex held. */
     NetatmoName names[NAME_MAX_COUNT];
@@ -395,6 +404,9 @@ void calibrate_result(DialogExResult result, void* context);
 /* --- app_block.c --- */
 
 bool is_blocked(const App* app, uint32_t id);
+bool is_shown(const App* app, uint32_t id);
+bool only_set(App* app, uint32_t id);
+void format_target(const App* app, uint32_t id, char* out, size_t size);
 const char* device_name(const App* app, uint32_t id);
 void format_device(const App* app, uint32_t id, char* out, size_t size);
 void format_device_short(const App* app, uint32_t id, char* out, size_t size);

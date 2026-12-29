@@ -371,6 +371,13 @@ typedef struct {
     uint8_t blocked_max;
 } NetatmoStream;
 
+/* The base station (00 <station> 90 7E) of a module (01 <station> 91 <number>), or the base
+ * itself.  0 for any other ID. */
+uint32_t netatmo_home(uint32_t id);
+/* Whether a device passes the choice of the user: 0 = all, the ID of a base station = that
+ * base with all its modules, any other ID = only that device. */
+bool netatmo_is_chosen(uint32_t only, uint32_t id);
+
 bool netatmo_is_blocked(const volatile uint32_t* blocked, uint8_t max, uint32_t id);
 /* Parse a blocklist, one ID of eight hex digits per line; anything after it is
  * ignored, as are other lines.  Unused entries become 0.  Returns the number of IDs. */

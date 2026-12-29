@@ -512,13 +512,22 @@ static void draw_sensor_row(
 
 /* Up to five lines at the bottom to choose from */
 void draw_options(Canvas* canvas, const char* const* options, uint8_t count, uint8_t selected) {
-    for(uint8_t i = 0; i < count; ++i) {
-        uint8_t y = (count > 3 ? 72 - count * 10 : 42) + i * 10;
+    const uint8_t rows = MIN(count, 5);
+    const uint8_t first = selected < rows ? 0 : selected - rows + 1;
+    for(uint8_t i = first; i < first + rows; ++i) {
+        uint8_t y = (rows > 3 ? 72 - rows * 10 : 42) + (i - first) * 10;
         if(i == selected) {
             canvas_draw_rbox(canvas, 0, y - 8, 128, 10, 2);
             canvas_set_color(canvas, ColorWhite);
         }
         canvas_draw_str(canvas, 6, y, options[i]);
+        /* There are more above or below. */
+        for(uint8_t n = 0; n < 3; ++n) {
+            if(i == first && first > 0)
+                canvas_draw_line(canvas, 121 - n, y - 5 + n, 121 + n, y - 5 + n);
+            if(i == first + rows - 1 && i + 1 < count)
+                canvas_draw_line(canvas, 121 - n, y - 2 - n, 121 + n, y - 2 - n);
+        }
         canvas_set_color(canvas, ColorBlack);
     }
 }
@@ -542,6 +551,11 @@ void draw_main(Canvas* canvas, void* context) {
     canvas_clear(canvas);
     canvas_set_color(canvas, ColorBlack);
     const char* title = app->region_us ? "Netatmo 916.0" : "Netatmo 869.0";
+    char only[NETATMO_NAME_SIZE];
+    if(app->only) {
+        format_target(app, app->only, only, sizeof(only));
+        title = only;
+    }
     char status[24];
     if(!radio_ok) {
         snprintf(status, sizeof(status), "radio error");
@@ -560,7 +574,7 @@ void draw_main(Canvas* canvas, void* context) {
         }
         if(bases > 1) {
             snprintf(status, sizeof(status), "%u bases + %u", bases, modules);
-            title = "Netatmo"; /* leaves room for the longer text */
+            if(!app->only) title = "Netatmo"; /* leaves room for the longer text */
         } else if(bases == 1) {
             snprintf(status, sizeof(status), "base + %u", modules);
         } else {
@@ -603,7 +617,9 @@ void draw_main(Canvas* canvas, void* context) {
                 46,
                 AlignCenter,
                 AlignBottom,
-                app->region_us ? "US band: experimental" : "Outdoor, indoor, wind");
+                app->region_us ? "US band: experimental" :
+                app->only      ? "Other devices are hidden" :
+                                 "Outdoor, indoor, wind");
         } else {
             canvas_draw_str_aligned(canvas, 64, 36, AlignCenter, AlignBottom, "Radio init failed");
         }

@@ -18,6 +18,7 @@
 #define CONFIG_BEEP    "CO2 beep"
 #define CONFIG_SAVER   "Screensaver seconds"
 #define CONFIG_BASES   "Hide bases"
+#define CONFIG_DEVICES "Devices" /* All, or the ID of a base station or module */
 
 /* Settings and calibrations: a power loss while saving must not destroy them.  The
  * text is first written to a second file with an end mark, then to the real one, and
@@ -125,6 +126,10 @@ void config_load(App* app) {
         flipper_format_rewind(file);
         bool hide = false;
         if(flipper_format_read_bool(file, CONFIG_BASES, &hide, 1)) app->hide_bases = hide;
+        flipper_format_rewind(file);
+        if(flipper_format_read_string(file, CONFIG_DEVICES, text)) {
+            netatmo_blocklist_parse(furi_string_get_cstr(text), &app->only, 1);
+        }
     }
     furi_string_free(text);
     flipper_format_free(file);
@@ -133,12 +138,14 @@ void config_load(App* app) {
 
 bool config_save(const App* app) {
     char text[256];
+    char devices[10] = "All";
+    if(app->only) snprintf(devices, sizeof(devices), "%08lX", (unsigned long)app->only);
     int size = snprintf(
         text,
         sizeof(text),
         "Filetype: " CONFIG_TYPE "\nVersion: %u\n" CONFIG_TEMP ": %s\n" CONFIG_REGION
         ": %s\n" CONFIG_PRUNE ": %u\n" CONFIG_ALERT ": %u\n" CONFIG_BEEP ": %s\n" CONFIG_SAVER
-        ": %u\n" CONFIG_BASES ": %s\n",
+        ": %u\n" CONFIG_BASES ": %s\n" CONFIG_DEVICES ": %s\n",
         CONFIG_VERSION,
         app->fahrenheit ? "F" : "C",
         app->region_us ? "US" : "EU",
@@ -146,7 +153,8 @@ bool config_save(const App* app) {
         app->co2_alert,
         app->co2_beep ? "true" : "false",
         saver_seconds[app->saver_index],
-        app->hide_bases ? "true" : "false");
+        app->hide_bases ? "true" : "false",
+        devices);
     return small_file_save(CONFIG_PATH, text, size);
 }
 

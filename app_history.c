@@ -14,7 +14,7 @@ const ReportPeriod report_periods[REPORT_PERIODS] = {
 static void report_line(const char* line, void* context) {
     App* app = context;
     NetatmoRecord record;
-    if(!netatmo_record_parse(line, &record) || is_blocked(app, record.id)) return;
+    if(!netatmo_record_parse(line, &record) || !is_shown(app, record.id)) return;
     if(record.time < app->report_start) return;
     netatmo_record_calibrate(&record, app->history_cal, app->history_cal_count);
     netatmo_report_add(app->report, &record);
@@ -79,7 +79,7 @@ static void history_report(App* app) {
 static void trend_line(const char* line, void* context) {
     App* app = context;
     NetatmoRecord record;
-    if(!netatmo_record_parse(line, &record) || is_blocked(app, record.id)) return;
+    if(!netatmo_record_parse(line, &record) || !is_shown(app, record.id)) return;
     /* csv_feed() goes a bit too far, and parts must not overlap: rows would count twice. */
     if(record.time < app->trend_from || record.time >= app->trend_to) return;
     if(record.id == app->trend_new->id)
@@ -103,11 +103,11 @@ static uint32_t module_id(uint32_t base_id, uint8_t number) {
     return 0x01009100 | (base_id & 0x00FF0000) | number;
 }
 
-/* Blocked modules do not show up anywhere. */
-static void trend_drop_blocked(const App* app, NetatmoTrend* trend) {
+/* Hidden modules do not show up anywhere. */
+static void trend_drop_hidden(const App* app, NetatmoTrend* trend) {
     uint8_t kept = 0;
     for(uint8_t i = 0; i < trend->link_count; ++i) {
-        if(is_blocked(app, module_id(trend->id, trend->links[i].number))) continue;
+        if(!is_shown(app, module_id(trend->id, trend->links[i].number))) continue;
         if(kept != i) trend->links[kept] = trend->links[i];
         kept++;
     }
@@ -122,7 +122,7 @@ static void history_trend(App* app) {
     if(base && start > 15 * 60) trend_read(app, start - 15 * 60, start);
     trend_read(app, start, start + span);
     netatmo_trend_join(app->trend_new);
-    trend_drop_blocked(app, app->trend_new);
+    trend_drop_hidden(app, app->trend_new);
     /* For the left edge of the graphs.  Mostly the last minutes before are enough. */
     const uint32_t earlier[] = {MIN(30u * 60, span), span};
     for(uint8_t i = 0; i < COUNT_OF(earlier) && !app->history_cancel; ++i) {
@@ -327,8 +327,15 @@ static void draw_report_overview(Canvas* canvas, const App* app) {
     for(uint8_t i = 0; i < BLOCK_MAX; ++i) {
         if(app->blocked[i]) blocked++;
     }
-    snprintf(line, sizeof(line), "Blocked devices: %u", blocked);
-    canvas_draw_str(canvas, 2, 51, line);
+    if(app->only) {
+        char only[NETATMO_NAME_SIZE];
+        format_target(app, app->only, only, sizeof(only));
+        const int size = snprintf(line, sizeof(line), "Only %s", only);
+        if(blocked) snprintf(line + size, sizeof(line) - size, ", %u blocked", blocked);
+    } else {
+        snprintf(line, sizeof(line), "Blocked devices: %u", blocked);
+    }
+    draw_fitted(canvas, 2, 51, 124, line);
     snprintf(line, sizeof(line), "%lu records", (unsigned long)all->records);
     canvas_draw_str(canvas, 2, 60, line);
     /* More below */

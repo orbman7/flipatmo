@@ -1,5 +1,6 @@
 Unreleased:
 
+- Choose the devices to show and save: all, one home or a single device, in Config or by holding OK on the details.
 - Rain gauge (experimental): count and battery voltage; mm per count is not known yet.
 - CO2 calibration: fresh air counts as 430 ppm instead of 420, and the weekly correction is 20 ppm at most.
 - Simpler detail pages and base station screensavers, with icons for the types of modules.
