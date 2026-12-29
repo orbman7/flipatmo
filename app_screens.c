@@ -386,7 +386,7 @@ static void draw_module_state(Canvas* canvas, const Sensor* sensor, uint8_t text
 /* The longer, the nearer: from -100 dBm, hardly received, to -30 dBm.  Right next to a
  * device, -24 to -36 dBm were measured.  Empty for a device that is out of reach. */
 static void draw_signal_bar(Canvas* canvas, uint8_t x, uint8_t text_y, const Sensor* sensor) {
-    const int width = 28;
+    const int width = 31;
     int length = (sensor->rssi + 100) * width / 70;
     if(length < 1) length = 1;
     if(length > width) length = width;
@@ -401,7 +401,7 @@ static void draw_sensor_row(
     Canvas* canvas,
     const Sensor* sensor,
     const char* name, /* NULL without one */
-    uint8_t y,
+    uint8_t text_y,
     bool selected,
     uint8_t reading_mode,
     bool fahrenheit,
@@ -418,13 +418,10 @@ static void draw_sensor_row(
 
     if(selected) {
         canvas_set_color(canvas, ColorBlack);
-        canvas_draw_rbox(canvas, 0, y - 7, 128, 9, 2);
+        canvas_draw_rbox(canvas, 0, text_y - 8, 128, 9, 2);
         canvas_set_color(canvas, ColorWhite);
     }
 
-    /* The selected highlight is one pixel taller below the baseline, so
-     * lower its text by one pixel to keep it visually centred. */
-    uint8_t text_y = y + (selected ? 1 : 0);
     if(name) {
         canvas_set_font(canvas, FontSecondary); /* narrower */
         draw_fitted(canvas, 2, text_y, 53, name);
@@ -443,7 +440,6 @@ static void draw_sensor_row(
     /* The value ends at the right edge, 6 pixels per character.  A smaller
      * percent sign than the font's leaves 3 more pixels on the left. */
     uint8_t value_x = 56 + pad * 6;
-    if(reading_mode == ListReadingSignal) value_x -= 2; /* room for the crosshair */
     uint8_t clock_gap = old && pad ? 1 : 0;
     value_x -= clock_gap;
     if(reading_mode == ListReadingValue && sensor->data.kind == NetatmoKindValve) {
@@ -452,6 +448,13 @@ static void draw_sensor_row(
         format_tenths(sensor->data.valve.target, fahrenheit, target + 1, sizeof(target) - 1);
         value_x = 101 - strlen(value) * 6 - clock_gap;
         draw_tiny(canvas, 103 - clock_gap, text_y - 1, target);
+    }
+    if(reading_mode == ListReadingSignal) {
+        /* Smaller, and leaves room for the bar and the crosshair */
+        canvas_set_font(canvas, FontSecondary);
+        canvas_draw_str_aligned(canvas, 119, text_y, AlignRight, AlignBottom, value);
+        canvas_set_font(canvas, FontKeyboard);
+        value[0] = '\0';
     }
     size_t length = strlen(value);
     bool percent = length && value[length - 1] == '%';
@@ -492,7 +495,7 @@ static void draw_sensor_row(
     }
 
     if(reading_mode == ListReadingSignal && !old) {
-        draw_signal_bar(canvas, 66, text_y, sensor);
+        draw_signal_bar(canvas, 64, text_y, sensor);
     }
     if(old) {
         canvas_draw_xbm(canvas, 122, text_y - 6, 6, 6, small_clock);
@@ -527,11 +530,44 @@ void draw_options(Canvas* canvas, const char* const* options, uint8_t count, uin
     }
 }
 
+#define LIST_ROWS     5
+#define LIST_ROW_STEP 9
+
+/* Number after a 5x5 icon.  Returns where the next one starts. */
+static uint8_t draw_count(Canvas* canvas, uint8_t x, const uint8_t* icon, uint32_t number) {
+    char text[12];
+    snprintf(text, sizeof(text), "%lu", (unsigned long)number);
+    canvas_draw_xbm(canvas, x, 59, 5, 5, icon);
+    draw_tiny(canvas, x + 7, 64, text);
+    return x + 7 + strlen(text) * 4 + 5;
+}
+
+/* The bottom of all list screens: frequency, received frames, saved rows, and rows that
+ * could not be saved yet.  The caller holds the mutex. */
+static void draw_status_bar(Canvas* canvas, const App* app, bool above, bool below) {
+    static const uint8_t received[] = {0x04, 0x04, 0x15, 0x0e, 0x04}; /* arrow down */
+    static const uint8_t saved[] = {0x0f, 0x11, 0x1f, 0x11, 0x1f}; /* SD card */
+    static const uint8_t not_saved[] = {0x04, 0x04, 0x04, 0x00, 0x04}; /* ! */
+    canvas_draw_line(canvas, 0, 57, 127, 57);
+    draw_tiny(canvas, 2, 64, app->region_us ? "916 MHz" : "869 MHz");
+    /* Fixed places while the numbers fit: up to six and five digits */
+    uint8_t x = draw_count(canvas, 42, received, app->frames_total);
+    x = draw_count(canvas, MAX(x, 84), saved, app->csv_rows);
+    if(app->csv_waiting_count && furi_get_tick() - app->csv_waiting[0].tick > CSV_LATE_MS) {
+        draw_count(canvas, x, not_saved, app->csv_waiting_count);
+    }
+    /* There are more rows above or below. */
+    for(uint8_t i = 0; i < 3; ++i) {
+        if(above) canvas_draw_line(canvas, 113 - i, 60 + i, 113 + i, 60 + i);
+        if(below) canvas_draw_line(canvas, 119 - i, 62 - i, 119 + i, 62 - i);
+    }
+    if(app->blink_on) canvas_draw_disc(canvas, 125, 61, 2);
+}
+
 void draw_main(Canvas* canvas, void* context) {
     App* app = app_from_model(context);
     uint8_t count;
     uint8_t selected;
-    uint32_t frames;
     uint8_t list_reading;
     bool radio_ok;
 
@@ -539,13 +575,11 @@ void draw_main(Canvas* canvas, void* context) {
     count = app->sensor_count;
     selected = app->selected;
     list_reading = app->list_reading;
-    frames = app->frames_total;
     radio_ok = app->radio_ok;
-    bool blink_on = app->blink_on;
 
     canvas_clear(canvas);
     canvas_set_color(canvas, ColorBlack);
-    const char* title = app->region_us ? "Netatmo 916.0" : "Netatmo 869.0";
+    const char* title = "Netatmo";
     char only[NETATMO_NAME_SIZE];
     if(app->only) {
         format_target(app, app->only, only, sizeof(only));
@@ -569,7 +603,6 @@ void draw_main(Canvas* canvas, void* context) {
         }
         if(bases > 1) {
             snprintf(status, sizeof(status), "%u bases + %u", bases, modules);
-            if(!app->only) title = "Netatmo"; /* leaves room for the longer text */
         } else if(bases == 1) {
             snprintf(status, sizeof(status), "base + %u", modules);
         } else {
@@ -581,18 +614,15 @@ void draw_main(Canvas* canvas, void* context) {
     bool finding = radio_ok && count && list_reading == ListReadingSignal;
     if(finding) {
         title = "Locate module";
-        snprintf(status, sizeof(status), "signal, dBm");
+        snprintf(status, sizeof(status), "dBm");
     }
-    canvas_set_font(canvas, FontPrimary);
-    canvas_draw_str(canvas, 2, 9, title);
-    uint16_t title_width = canvas_string_width(canvas, title);
     canvas_set_font(canvas, FontSecondary);
-    /* With several base stations it can be too long for a long title. */
-    if(title_width + canvas_string_width(canvas, status) <= 120) {
-        canvas_draw_str_aligned(canvas, 126, 9, AlignRight, AlignBottom, status);
-    }
-    canvas_draw_line(canvas, 0, 11, 127, 11);
+    canvas_draw_str(canvas, 2, 7, title);
+    /* As small as the bar at the bottom */
+    draw_tiny(canvas, 127 - strlen(status) * 4, 7, status);
+    canvas_draw_line(canvas, 0, 8, 127, 8);
 
+    uint8_t first = 0; /* row */
     if(count == 0) {
         canvas_set_font(canvas, FontPrimary);
         if(radio_ok) {
@@ -619,16 +649,10 @@ void draw_main(Canvas* canvas, void* context) {
             canvas_draw_str_aligned(canvas, 64, 36, AlignCenter, AlignBottom, "Radio init failed");
         }
     } else {
-        uint8_t first = 0;
-        if(selected >= 4) first = selected - 3;
-        /* Small arrows in the footer: there are more rows above / below. */
-        for(uint8_t i = 0; i < 3; ++i) {
-            if(first > 0) canvas_draw_line(canvas, 116 - i, 54 + i, 116 + i, 54 + i);
-            if(first + 4 < count) canvas_draw_line(canvas, 116 - i, 62 - i, 116 + i, 62 - i);
-        }
+        if(selected >= LIST_ROWS) first = selected - LIST_ROWS + 1;
         const Sensor* nearest = finding ? nearest_sensor(app, in_reach, 0) : NULL;
         canvas_set_font(canvas, FontKeyboard);
-        for(uint8_t row = 0; row < 4; ++row) {
+        for(uint8_t row = 0; row < LIST_ROWS; ++row) {
             uint8_t index = first + row;
             if(index >= count) break;
             if(!app->sensors[index].used) continue;
@@ -636,7 +660,7 @@ void draw_main(Canvas* canvas, void* context) {
                 canvas,
                 &app->sensors[index],
                 device_name(app, app->sensors[index].data.id),
-                20 + row * 10,
+                19 + row * LIST_ROW_STEP,
                 index == selected,
                 list_reading,
                 app->fahrenheit,
@@ -646,35 +670,7 @@ void draw_main(Canvas* canvas, void* context) {
     }
 
     canvas_set_color(canvas, ColorBlack);
-    canvas_draw_line(canvas, 0, 52, 127, 52);
-    canvas_set_font(canvas, FontSecondary);
-    if(count == 0) {
-        canvas_draw_str(canvas, 2, 61, "Waiting for a sensor...");
-    } else {
-        char footer[40];
-        if(finding) {
-            snprintf(footer, sizeof(footer), "Longer bar = closer");
-        } else if(app->csv_waiting_count && furi_get_tick() - app->csv_waiting[0].tick > CSV_LATE_MS) {
-            snprintf(
-                footer,
-                sizeof(footer),
-                "%lu frames  %u not saved",
-                (unsigned long)frames,
-                app->csv_waiting_count);
-        } else {
-            snprintf(
-                footer,
-                sizeof(footer),
-                "%lu frames  %lu saved",
-                (unsigned long)frames,
-                (unsigned long)app->csv_rows);
-        }
-        canvas_draw_str(canvas, 2, 61, footer);
-    }
-
-    if(blink_on) {
-        canvas_draw_disc(canvas, 124, 58, 2);
-    }
+    draw_status_bar(canvas, app, first > 0, first + LIST_ROWS < count);
 
     furi_mutex_release(app->mutex);
 }

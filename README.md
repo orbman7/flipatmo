@@ -59,7 +59,9 @@ while it is open.
 
 Each base station is followed by its modules. The letter before an ID is the type: `O` outdoor,
 `I` indoor, `W` wind, `R` rain gauge, `B` base, `V` valve, `T` thermostat, `M` module without a reading yet, `?`
-unknown. Other signs:
+unknown. The bar at the bottom shows the frequency, how many frames were received (arrow), how many
+rows were saved (SD card) and, only if there are any, how many could not be saved yet (`!`). Other
+signs:
 
 - Small clock: the value is older than 15 minutes (CO2: 20 minutes).
 - Heartbeat line: a short frame has just arrived. Envelope: a long one, such as a reading.
