@@ -503,7 +503,7 @@ void csv_stop(App* app) {
         csv_drop(app, 0);
 }
 
-/* Add a full or undocumented frame, or now and then a base station or heating module, to today's CSV
+/* Add a full or undocumented frame, or now and then a base station, heating module or rain gauge, to today's CSV
  * file. */
 void csv_append(App* app, RxFrame* frame) {
     NetatmoReading* reading = &frame->reading;
@@ -511,7 +511,9 @@ void csv_append(App* app, RxFrame* frame) {
     NetatmoPollCounts counts = {0};
     if(reading->kind == NetatmoKindBase) {
         if(!base_row_due(app, reading, &cycle_ms, &counts)) return;
-    } else if(netatmo_reading_system(reading) == NetatmoSystemHeating) {
+    } else if(
+        reading->kind == NetatmoKindRain ||
+        netatmo_reading_system(reading) == NetatmoSystemHeating) {
         if(!heating_row_due(app, reading)) return;
     } else if(!(reading->fields & NetatmoFieldBattery) && reading->kind != NetatmoKindOther) {
         return;

@@ -77,6 +77,7 @@ typedef struct {
     uint8_t outdoor;
     uint8_t indoor;
     uint8_t wind;
+    uint8_t rain;
     uint8_t valve;
     uint8_t thermostat;
     uint8_t other; /* undocumented, or not received yet */
@@ -97,6 +98,8 @@ static ModuleTypes linked_types(const App* app, const NetatmoReading* base) {
             types.indoor++;
         } else if(kind == NetatmoKindWind) {
             types.wind++;
+        } else if(kind == NetatmoKindRain) {
+            types.rain++;
         } else if(kind == NetatmoKindValve) {
             types.valve++;
         } else if(kind == NetatmoKindThermostat) {
@@ -471,6 +474,7 @@ static void
         {types->outdoor, "outdoor"},
         {types->indoor, "indoor"},
         {types->wind, "wind"},
+        {types->rain, "rain"},
         {types->valve, "valve"},
         {types->thermostat, "therm."},
         {types->other, "unknown"},

@@ -557,6 +557,36 @@ int main(void) {
     assert(netatmo_co2_ppm(&cals[0], 0) == 5000);
     assert(netatmo_co2_ppm(&cals[0], 0xffffffff) == 300);
 
+    /* Rain gauge: a published frame, with its bit errors undone.  Any other content of this
+     * length is unknown. */
+    uint8_t rain[] = {0x17, 0x01, 0x84, 0x91, 0x03, 0x7d, 0xb9, 0x09, 0x09,
+                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0e,
+                      0x00, 0x00, 0x00, 0x04, 0x22, 0x01, 0xb4, 0x47};
+    assert(netatmo_decode_frame(rain, sizeof(rain), &r) && r.kind == NetatmoKindRain);
+    assert(r.rain_count == 290 && r.battery_mv == 2313 && r.firmware == 14 && r.link_db == -71);
+    assert(!netatmo_battery_percent_known(&r));
+    assert(netatmo_reading_system(&r) == NetatmoSystemWeather);
+    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -97, line, sizeof(line)));
+    assert(!strcmp(
+        line,
+        "t,01849103,Rain gauge,,,,,,,2313,-71,-97,"
+        "count 290 data 17018491037DB9090900000000000000000E000000042201B447\n"));
+    NetatmoPollRows rain_rows = {0};
+    int rain_saved = 0;
+    for(uint32_t s = 0; s < 3600; s += 13)
+        rain_saved += netatmo_heating_row_due(&rain_rows, &r, 1000 + s * 1000);
+    assert(rain_saved >= 16 && rain_saved <= 17); /* five, then one in 5 minutes */
+    static const uint8_t rain_fixed[] = {5, 9, 18, 21};
+    for(size_t i = 0; i < sizeof(rain_fixed); ++i) {
+        rain[rain_fixed[i]] ^= 0x10;
+        crc = netatmo_crc16(rain, 24);
+        rain[24] = (uint8_t)(crc >> 8);
+        rain[25] = (uint8_t)crc;
+        assert(netatmo_decode_frame(rain, sizeof(rain), &r));
+        assert(r.kind == NetatmoKindOther && !r.fields);
+        rain[rain_fixed[i]] ^= 0x10;
+    }
+
     /* Below fresh air: only until that signal is the new calibration. */
     NetatmoCo2Cal low = {0, 157000, NETATMO_FRESH_AIR_PPM, 0, 0};
     assert(!netatmo_co2_below_fresh_air(&low, 157000));

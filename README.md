@@ -20,10 +20,11 @@ as part of this project and is still a work in progress.
 | Outdoor module | temperature, humidity, battery |
 | Additional indoor module | temperature, humidity, CO2 (after a [calibration](#co2-calibration)), battery |
 | Wind gauge | speed, direction, highest speed received, battery |
+| Rain gauge (experimental) | a count, probably of bucket tips, but **not yet mm of rain**; battery |
 | Base station | its modules, and how well it hears them, but **not its own readings** |
 | Radiator valve (experimental) | room and target temperature, demand for heat, opening, battery |
 | Thermostat (experimental) | target temperature, battery |
-| Others, e.g. rain gauge | raw bytes, as their format is unknown |
+| Others | raw bytes, as their format is unknown |
 
 The base station, which is also the main indoor unit, sends its own temperature, CO2, noise and
 pressure over Wi-Fi, so the app cannot receive them.
@@ -55,7 +56,7 @@ while it is open.
 | Hold OK (details) | [Name, remove or block](#names-and-blocked-devices) the device |
 
 Each base station is followed by its modules. The letter before an ID is the type: `O` outdoor,
-`I` indoor, `W` wind, `B` base, `V` valve, `T` thermostat, `M` module without a reading yet, `?`
+`I` indoor, `W` wind, `R` rain gauge, `B` base, `V` valve, `T` thermostat, `M` module without a reading yet, `?`
 unknown. Other signs:
 
 - Small clock: the value is older than 15 minutes (CO2: 20 minutes).
@@ -148,8 +149,8 @@ Each reading is a row in the CSV file of the day, in `/ext/apps_data/netatmo_wea
 card. The first line of the file names the columns. Two kinds of devices send too often to save
 everything:
 
-- **Valves and thermostats**: changes only, but at least one row every 5 minutes. The last
-  column has target, opening, demand and the whole frame.
+- **Valves, thermostats and rain gauges**: changes only, but at least one row every 5 minutes. The
+  last column has target, opening, demand or count, and the whole frame.
 - **Base stations**: a row every 10 minutes, or sooner after missed polls, with a last column
   such as `02 03 cycle 6.409s M>B 02:12 of 94 B>M 02:3/80 03:0/85`. Its modules are 02 and 03,
   the last two digits of their IDs. It polls every 6.409 seconds (heating systems: about 10.76).

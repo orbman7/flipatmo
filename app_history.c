@@ -233,6 +233,7 @@ static void
     snprintf(text, sizeof(text), "%s %s", netatmo_kind_name(kind), info);
     if(needed + canvas_string_width(canvas, text) > 120) {
         const char* name = kind == NetatmoKindThermostat ? "Therm." :
+                           kind == NetatmoKindRain       ? "Rain" :
                            kind == NetatmoKindOther      ? "Unkn." :
                                                            netatmo_kind_name(kind);
         snprintf(text, sizeof(text), "%s %s", name, info);

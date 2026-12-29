@@ -46,6 +46,8 @@ static char kind_char(NetatmoKind kind) {
         return 'I';
     case NetatmoKindWind:
         return 'W';
+    case NetatmoKindRain:
+        return 'R';
     case NetatmoKindBase:
         return 'B';
     case NetatmoKindValve:
@@ -152,6 +154,8 @@ static void
             snprintf(out, size, "%u heating", data->link_count);
         } else if(data->kind == NetatmoKindBase) {
             snprintf(out, size, "%u module%s", data->link_count, data->link_count == 1 ? "" : "s");
+        } else if(data->kind == NetatmoKindRain) {
+            snprintf(out, size, "%u tips?", data->rain_count);
         } else if(data->kind == NetatmoKindOther) {
             snprintf(out, size, "%u bytes", data->raw[0]);
         } else {
@@ -839,6 +843,11 @@ void draw_detail(Canvas* canvas, void* context) {
         break;
     case NetatmoKindWind:
         draw_wind(canvas, &sensor);
+        break;
+    case NetatmoKindRain:
+        snprintf(line, sizeof(line), "Count %u (tips?)", data->rain_count);
+        canvas_draw_str(canvas, 2, 41, line);
+        canvas_draw_str(canvas, 2, 51, "Rain ? mm");
         break;
     case NetatmoKindValve:
         draw_valve(canvas, data, app->fahrenheit);

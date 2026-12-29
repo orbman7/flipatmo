@@ -291,9 +291,9 @@ int32_t netatmo_stats_average(const NetatmoStats* stats) {
 
 static bool is_noise(const NetatmoReportModule* module) {
     /* A base station is only saved after a second frame, so it is real.  Noise does not
-     * look like a frame of a thermostat, which has no values in older files. */
+     * look like a frame of a thermostat or rain gauge, which have few or no values here. */
     if(module->records > 1 || module->kind == NetatmoKindBase ||
-       module->kind == NetatmoKindThermostat) {
+       module->kind == NetatmoKindThermostat || module->kind == NetatmoKindRain) {
         return false;
     }
     for(uint8_t i = 0; i < NetatmoMetricCount; ++i) {

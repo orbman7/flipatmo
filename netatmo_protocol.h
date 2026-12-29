@@ -27,6 +27,7 @@
 #define NETATMO_LEN_CONST    0x24 /* temp/hum frame plus constants of the module; rare */
 #define NETATMO_LEN_CO2_EXT  0x29 /* same, plus a second channel; very rare */
 #define NETATMO_LEN_WIND     0x31
+#define NETATMO_LEN_RAIN     0x17 /* heating bases have polls of this length */
 
 #define NETATMO_LINKS_MAX  20 /* a heating base has no more */
 #define NETATMO_MODULE_MAX 0x20 /* module numbers in a poll are lower */
@@ -46,7 +47,8 @@ typedef enum {
     NetatmoKindBase, /* NAMain: polling request from the base station */
     NetatmoKindValve, /* NRV: radiator valve, experimental */
     NetatmoKindThermostat, /* NATherm1, probably; only its target and battery are known */
-    NetatmoKindOther, /* valid CRC, undocumented payload (e.g. rain gauge) */
+    NetatmoKindRain, /* NAModule3: rain gauge; the meaning of its count is not sure */
+    NetatmoKindOther, /* valid CRC, undocumented payload */
 } NetatmoKind;
 
 typedef enum {
@@ -96,6 +98,7 @@ typedef struct {
     uint32_t co2_raw;
     float wind_kmh;
     uint16_t wind_dir_deg; /* direction the wind comes from */
+    uint16_t rain_count; /* of a rain gauge: runs on, probably tips of its bucket */
     uint16_t battery_mv;
     uint8_t firmware;
     NetatmoValve valve;
@@ -269,7 +272,7 @@ uint32_t netatmo_poll_hash(const NetatmoReading* base);
 bool netatmo_poll_repeat_due(const NetatmoPollRows* rows, uint32_t time);
 bool netatmo_poll_row_due(NetatmoPollRows* rows, uint32_t data, uint32_t time);
 
-/* The same for the frames of heating modules, but the first five are always saved,
+/* The same for the frames of heating modules and rain gauges, but the first five are always saved,
  * and one at least every 5 minutes. */
 bool netatmo_heating_row_due(NetatmoPollRows* rows, const NetatmoReading* reading, uint32_t time);
 

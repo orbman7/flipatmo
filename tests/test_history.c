@@ -94,6 +94,9 @@ int main(int argc, char** argv) {
     assert(netatmo_record_parse("2026-12-24 00:01:41,01123405,Wind,,,,,12.3,270,5522,,-93,", &r));
     assert(r.kind == NetatmoKindWind && r.metrics == 1 << NetatmoMetricWind);
     assert(r.value[NetatmoMetricWind] == 123 && r.co2_raw == 0);
+    assert(netatmo_record_parse(
+        "2026-12-24 08:15:30,01849103,Rain gauge,,,,,,,2313,-71,-97,count 290 data 17", &r));
+    assert(r.kind == NetatmoKindRain && !r.metrics && r.rssi == -97);
 
     /* What the app writes can be read back. */
     NetatmoReading reading = {

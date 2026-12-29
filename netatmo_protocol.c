@@ -68,10 +68,11 @@ float netatmo_fahrenheit(float celsius) {
     return (value > -0.05f && value < 0.0f) ? 0.0f : value;
 }
 
-/* The voltage of four battery cells, so that the same limits fit all.  The outdoor module
- * and a valve have two, a thermostat three, all others four. */
+/* The voltage of four battery cells, so that the same limits fit all.  The outdoor module,
+ * a valve and a rain gauge have two, a thermostat three, all others four. */
 static uint16_t battery_four_cells(const NetatmoReading* reading) {
-    if(reading->kind == NetatmoKindOutdoor || reading->kind == NetatmoKindValve) {
+    if(reading->kind == NetatmoKindOutdoor || reading->kind == NetatmoKindValve ||
+       reading->kind == NetatmoKindRain) {
         return reading->battery_mv * 2;
     }
     if(reading->kind == NetatmoKindThermostat) return reading->battery_mv / 3 * 4;
@@ -102,6 +103,21 @@ static bool decode_temp_hum(const uint8_t* b, NetatmoReading* out) {
     out->temp_c = temp_raw * 0.1f;
     out->humidity = b[25];
     out->fields |= NetatmoFieldTemp | NetatmoFieldHumidity;
+    return true;
+}
+
+/* Only a few frames of two rain gauges are known, so all that was the same in them has to fit.
+ * False if it does not; then the frame is an unknown one. */
+static bool decode_rain(const uint8_t* b, NetatmoReading* out) {
+    if(b[5] != 0x7d || b[21] != 0x04) return false;
+    for(uint8_t i = 9; i < 21; ++i) {
+        if(b[i] && i != 17) return false;
+    }
+    out->kind = NetatmoKindRain;
+    out->battery_mv = (uint16_t)(b[7] | (b[8] << 8));
+    out->firmware = b[17];
+    out->rain_count = (uint16_t)(b[22] | (b[23] << 8));
+    out->fields |= NetatmoFieldBattery | NetatmoFieldFirmware;
     return true;
 }
 
@@ -302,6 +318,7 @@ bool netatmo_decode_frame(const uint8_t* b, size_t size, NetatmoReading* out) {
     /* Its extra block never changes, so only temperature and humidity are read.
      * Any other frame of this length is unknown. */
     if(len == NETATMO_LEN_CONST && b[26] == 0x11) len = NETATMO_LEN_TEMP_HUM;
+    if(len == NETATMO_LEN_RAIN && !decode_rain(b, out)) len = 0;
 
     switch(len) {
     case NETATMO_LEN_STATUS:
@@ -324,6 +341,8 @@ bool netatmo_decode_frame(const uint8_t* b, size_t size, NetatmoReading* out) {
     case NETATMO_LEN_WIND:
         if(!decode_wind(b, out)) return false;
         break;
+    case NETATMO_LEN_RAIN:
+        break; /* done above */
     default:
         out->kind = NetatmoKindOther;
         /* Byte 6 is only known to be a signal level in the documented frames. */
@@ -392,6 +411,8 @@ const char* netatmo_kind_name(NetatmoKind kind) {
         return "Valve";
     case NetatmoKindThermostat:
         return "Thermostat";
+    case NetatmoKindRain:
+        return "Rain gauge";
     case NetatmoKindOther:
         return "Unknown";
     default:
@@ -435,6 +456,7 @@ NetatmoSystem netatmo_reading_system(const NetatmoReading* reading) {
     case NetatmoKindOutdoor:
     case NetatmoKindIndoor:
     case NetatmoKindWind:
+    case NetatmoKindRain:
         return NetatmoSystemWeather;
     case NetatmoKindValve:
     case NetatmoKindThermostat:
@@ -480,6 +502,8 @@ bool netatmo_heating_row_due(NetatmoPollRows* rows, const NetatmoReading* readin
         hash = hash_add(hash, valve->at_valve);
         hash = hash_add(hash, valve->demand | valve->open << 8 | valve->state << 16);
         hash = hash_add(hash, valve->number);
+    } else if(reading->kind == NetatmoKindRain) {
+        hash = hash_add(hash, reading->rain_count);
     } else {
         /* The main values, most of them unknown, are always the first block. */
         for(uint8_t i = 11; i < 11 + 16; ++i)
@@ -645,6 +669,9 @@ bool netatmo_csv_row(
     if(reading->kind == NetatmoKindValve || reading->kind == NetatmoKindThermostat) {
         text += snprintf(&raw[text], sizeof(raw) - text, "number %u data ", valve->number);
     }
+    if(reading->kind == NetatmoKindRain) {
+        text = snprintf(raw, sizeof(raw), "count %u data ", reading->rain_count);
+    }
     if(text || reading->kind == NetatmoKindOther) {
         for(uint8_t i = 0; i < reading->raw_size && i < NETATMO_FRAME_MAX; ++i) {
             snprintf(&raw[text + i * 2], 3, "%02X", reading->raw[i]);
@@ -705,7 +732,8 @@ bool netatmo_csv_row(
 }
 
 bool netatmo_battery_percent_known(const NetatmoReading* reading) {
-    return reading->kind != NetatmoKindValve && reading->kind != NetatmoKindThermostat;
+    return reading->kind != NetatmoKindValve && reading->kind != NetatmoKindThermostat &&
+           reading->kind != NetatmoKindRain;
 }
 
 /* Four cells are empty at 4.2 V and full at 6.0 V: this gives the same percentages as another
@@ -867,7 +895,8 @@ void netatmo_stream_restart(NetatmoStream* stream) {
 
 static bool length_is_known(uint8_t len) {
     return len == NETATMO_LEN_STATUS || len == 0x08 || len == NETATMO_LEN_TEMP_HUM ||
-           len == NETATMO_LEN_CO2 || len == NETATMO_LEN_CO2_EXT || len == NETATMO_LEN_WIND;
+           len == NETATMO_LEN_CO2 || len == NETATMO_LEN_CO2_EXT || len == NETATMO_LEN_WIND ||
+           len == NETATMO_LEN_RAIN;
 }
 
 /*

@@ -5,6 +5,7 @@ An unofficial receiver for the radio modules of the Netatmo Weather Station (869
 - Outdoor module: temperature, humidity, battery.
 - Additional indoor modules: the same and, after a calibration, estimated CO2.
 - Wind gauge: wind speed, direction, battery.
+- Rain gauge (experimental): a count, not yet mm of rain, and battery.
 - Radiator valves (experimental): temperature of the room, target, opening, battery voltage.
 - Thermostats (experimental): target temperature, battery voltage.
 - Locate module: helps to find a module by its signal.
