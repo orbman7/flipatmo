@@ -187,6 +187,15 @@ bool is_linked(const NetatmoReading* base, const NetatmoReading* data, uint8_t l
            (data->id & 0xFF) == base->links[link].module;
 }
 
+/* The module that a base station polls at this place, NULL if it was not received.  The
+ * caller holds the mutex. */
+const Sensor* linked_sensor(const App* app, const NetatmoReading* base, uint8_t link) {
+    for(uint8_t i = 0; i < app->sensor_count; ++i) {
+        if(is_linked(base, &app->sensors[i].data, link)) return &app->sensors[i];
+    }
+    return NULL;
+}
+
 /* Keep what a base says about its modules, and in which order, also if bases are hidden. */
 void note_answers(App* app, const NetatmoReading* base) {
     furi_mutex_acquire(app->mutex, FuriWaitForever);

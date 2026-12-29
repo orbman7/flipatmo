@@ -3,6 +3,10 @@ Unreleased:
 - Rain gauge (experimental): count and battery voltage; what one count means in mm is not known yet.
 - CO2 calibration: fresh air counts as 430 ppm instead of 420.
 - The weekly CO2 calibration lowers the values by 20 ppm at most.
+- Simpler detail pages: one text size, and icons for the types of modules and systems.
+- *Module status* screensaver of a base station: all its modules with the answers heard.
+- *Locate module* screensaver of a base station: icons instead of the names of the types.
+- Screensaver: a crosshair marks the values of the nearest device.
 - Uses less memory, above all with trends or the history report open.
 
 v1.4:

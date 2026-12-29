@@ -362,6 +362,7 @@ bool co2_is_high(const App* app, const Sensor* sensor);
 void update_co2(App* app, Sensor* sensor);
 void update_all_co2(App* app);
 bool is_linked(const NetatmoReading* base, const NetatmoReading* data, uint8_t link);
+const Sensor* linked_sensor(const App* app, const NetatmoReading* base, uint8_t link);
 void note_answers(App* app, const NetatmoReading* base);
 bool base_hears_known(const Sensor* sensor);
 uint8_t missed_percent(const Sensor* sensor);
@@ -421,11 +422,24 @@ void draw_options(Canvas* canvas, const char* const* options, uint8_t count, uin
 void refresh_view(View* view);
 void draw_fitted(Canvas* canvas, uint8_t x, uint8_t y, uint8_t width, const char* text);
 void draw_battery(Canvas* canvas, uint8_t x, uint8_t y, uint8_t level);
+/* What a base station polls, by the place in its polls */
+typedef struct {
+    NetatmoKind kinds[NETATMO_LINKS_MAX];
+    uint8_t heard[NETATMO_LINKS_MAX]; /* share of the answers, 255 = not known */
+} BaseModules;
+void find_modules(const App* app, const NetatmoReading* base, BaseModules* modules);
+void draw_modules(
+    Canvas* canvas,
+    const NetatmoReading* base,
+    const BaseModules* modules,
+    bool large);
+void draw_system(Canvas* canvas, uint8_t x, uint8_t y, NetatmoSystem system, bool large);
+void draw_kind(Canvas* canvas, uint8_t x, uint8_t y, NetatmoKind kind, bool large);
+void draw_flame(Canvas* canvas, uint8_t x, uint8_t y);
 void draw_direction(Canvas* canvas, uint8_t x, uint8_t text_y, bool to_base);
 void draw_main(Canvas* canvas, void* context);
 /* Tom Thumb 4x6 for compact labels */
 extern const uint8_t u8g2_font_tom_thumb_4x6_tr[];
-extern const uint8_t water_drop[]; /* 7x9 */
 void draw_detail(Canvas* canvas, void* context);
 const char* wind_dir_cardinal(float deg);
 void draw_wind_rose(Canvas* canvas, int32_t cx, int32_t cy, int32_t r, int32_t deg);

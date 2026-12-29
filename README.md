@@ -72,6 +72,12 @@ missed:
 - **Arrow down**, base to module: how well the module hears its base, on the detail page in dB.
 - **Arrow up**, module to base: how many of the module's last answers the base heard, in %.
 
+The detail page of a base station shows its modules as icons: sun = outdoor, house = indoor,
+radiator = valve, thermometer = thermostat, cloud with rain = rain gauge, wind = wind gauge, `?` =
+not received yet. Below each one is the share of its answers that the base heard; `yes` or `no` is
+only the last one. With more than ten modules, `!` marks those with missed answers. The icon after
+the sync word at the bottom is the kind of system: cloud = weather, flame = heating.
+
 The signal in dBm, next to the dish on the detail page, is something else: how well **the
 Flipper** hears the device.
 
@@ -133,15 +139,16 @@ screen:
   module.
 - **CO2 overview**: the highest CO2 level of all calibrated modules.
 - **Locate module**: all values of the nearest device; for a base station, the averages of its
-  modules, and for a thermostat its target temperature. It does not start while two devices are
-  about equally near.
-- **Module status**: battery and link of the nearest module; for a base station, the lowest
-  values among its modules.
+  modules and their number by type, and for a thermostat its target temperature. It does not start
+  while two devices are about equally near.
+- **Module status**: battery and link of the nearest module; for a base station, its modules as on
+  its detail page, and the lowest battery and arrow-down value among them.
 - **Details**: all values of that device, however far away.
 
-ø marks an average of several modules, and a flame the demand for heat of the valves. A CO2
-level above the alert takes turns with the other values, white on black. Old values are not
-shown; without any recent one, the screensaver ends.
+A crosshair at the top left means that the values are those of the nearest device. ø marks an
+average of several modules, and a flame the demand for heat of the valves. A CO2 level above the
+alert takes turns with the other values, white on black. Old values are not shown; without any
+recent one, the screensaver ends.
 
 ### Saved readings
 
