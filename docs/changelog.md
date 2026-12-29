@@ -6,7 +6,7 @@ Unreleased:
 - CO2 calibration: fresh air counts as 430 ppm instead of 420, and the weekly correction is 20 ppm at most.
 - Simpler detail pages and base station screensavers, with icons for the types of modules.
 - A crosshair marks the nearest device, on the screensaver and in *Locate module*.
-- List: five devices at a time, with smaller bars at the top and bottom.
+- List: five devices at a time, with smaller bars at the top and bottom, and a scrollbar.
 - Uses less memory.
 
 v1.4:

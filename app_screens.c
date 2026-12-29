@@ -406,7 +406,9 @@ static void draw_sensor_row(
     uint8_t reading_mode,
     bool fahrenheit,
     bool inverse,
-    bool nearest) {
+    bool nearest,
+    bool scrollbar) {
+    const uint8_t right = scrollbar ? 126 : 128; /* where the row ends */
     char value[24];
     char id[10];
 
@@ -418,7 +420,7 @@ static void draw_sensor_row(
 
     if(selected) {
         canvas_set_color(canvas, ColorBlack);
-        canvas_draw_rbox(canvas, 0, text_y - 8, 128, 9, 2);
+        canvas_draw_rbox(canvas, 0, text_y - 8, right, 9, 2);
         canvas_set_color(canvas, ColorWhite);
     }
 
@@ -440,7 +442,7 @@ static void draw_sensor_row(
     /* The value ends at the right edge, 6 pixels per character.  A smaller
      * percent sign than the font's leaves 3 more pixels on the left. */
     uint8_t value_x = 56 + pad * 6;
-    uint8_t clock_gap = old && pad ? 1 : 0;
+    uint8_t clock_gap = old && pad ? 129 - right : 0;
     value_x -= clock_gap;
     if(reading_mode == ListReadingValue && sensor->data.kind == NetatmoKindValve) {
         /* The room in the column of the other temperatures, then the target in small digits */
@@ -452,7 +454,8 @@ static void draw_sensor_row(
     if(reading_mode == ListReadingSignal) {
         /* Smaller, and leaves room for the bar and the crosshair */
         canvas_set_font(canvas, FontSecondary);
-        canvas_draw_str_aligned(canvas, 119, text_y, AlignRight, AlignBottom, value);
+        canvas_draw_str_aligned(
+            canvas, scrollbar ? 118 : 119, text_y, AlignRight, AlignBottom, value);
         canvas_set_font(canvas, FontKeyboard);
         value[0] = '\0';
     }
@@ -498,9 +501,9 @@ static void draw_sensor_row(
         draw_signal_bar(canvas, 64, text_y, sensor);
     }
     if(old) {
-        canvas_draw_xbm(canvas, 122, text_y - 6, 6, 6, small_clock);
+        canvas_draw_xbm(canvas, right - 6, text_y - 6, 6, 6, small_clock);
     } else if(nearest) {
-        canvas_draw_xbm(canvas, 121, text_y - 7, 7, 7, small_crosshair);
+        canvas_draw_xbm(canvas, right - 7, text_y - 7, 7, 7, small_crosshair);
     }
 
     if(selected) {
@@ -533,6 +536,17 @@ void draw_options(Canvas* canvas, const char* const* options, uint8_t count, uin
 #define LIST_ROWS     5
 #define LIST_ROW_STEP 9
 
+/* One pixel wide at the right edge, while the list is scrolled down */
+static void draw_scrollbar(Canvas* canvas, uint8_t first, uint8_t count) {
+    const uint8_t top = 11;
+    const uint8_t height = LIST_ROWS * LIST_ROW_STEP;
+    const uint8_t length = height * LIST_ROWS / count;
+    const uint8_t y = top + (height - length) * first / (count - LIST_ROWS);
+    for(uint8_t i = 0; i < height; i += 3)
+        canvas_draw_dot(canvas, 127, top + i);
+    canvas_draw_line(canvas, 127, y, 127, y + length - 1);
+}
+
 /* Number after a 5x5 icon.  Returns where the next one starts. */
 static uint8_t draw_count(Canvas* canvas, uint8_t x, const uint8_t* icon, uint32_t number) {
     char text[12];
@@ -544,7 +558,7 @@ static uint8_t draw_count(Canvas* canvas, uint8_t x, const uint8_t* icon, uint32
 
 /* The bottom of all list screens: frequency, received frames, saved rows, and rows that
  * could not be saved yet.  The caller holds the mutex. */
-static void draw_status_bar(Canvas* canvas, const App* app, bool above, bool below) {
+static void draw_status_bar(Canvas* canvas, const App* app, bool more) {
     static const uint8_t received[] = {0x04, 0x04, 0x15, 0x0e, 0x04}; /* arrow down */
     static const uint8_t saved[] = {0x0f, 0x11, 0x1f, 0x11, 0x1f}; /* SD card */
     static const uint8_t not_saved[] = {0x04, 0x04, 0x04, 0x00, 0x04}; /* ! */
@@ -556,11 +570,9 @@ static void draw_status_bar(Canvas* canvas, const App* app, bool above, bool bel
     if(app->csv_waiting_count && furi_get_tick() - app->csv_waiting[0].tick > CSV_LATE_MS) {
         draw_count(canvas, x, not_saved, app->csv_waiting_count);
     }
-    /* There are more rows above or below. */
-    for(uint8_t i = 0; i < 3; ++i) {
-        if(above) canvas_draw_line(canvas, 113 - i, 60 + i, 113 + i, 60 + i);
-        if(below) canvas_draw_line(canvas, 119 - i, 62 - i, 119 + i, 62 - i);
-    }
+    /* There are more rows below. */
+    for(uint8_t i = 0; more && i < 3; ++i)
+        canvas_draw_line(canvas, 118 - i, 62 - i, 118 + i, 62 - i);
     if(app->blink_on) canvas_draw_disc(canvas, 125, 61, 2);
 }
 
@@ -665,12 +677,14 @@ void draw_main(Canvas* canvas, void* context) {
                 list_reading,
                 app->fahrenheit,
                 list_reading == ListReadingCo2 && co2_is_high(app, &app->sensors[index]),
-                &app->sensors[index] == nearest);
+                &app->sensors[index] == nearest,
+                first > 0);
         }
+        if(first > 0) draw_scrollbar(canvas, first, count);
     }
 
     canvas_set_color(canvas, ColorBlack);
-    draw_status_bar(canvas, app, first > 0, first + LIST_ROWS < count);
+    draw_status_bar(canvas, app, first == 0 && count > LIST_ROWS);
 
     furi_mutex_release(app->mutex);
 }
