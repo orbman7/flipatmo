@@ -184,12 +184,13 @@ reference point. Do this once for each indoor module, in Config or with Left on 
 
 - **Enter ppm value** (more accurate): type the current value of that module from the Netatmo
   app. It works best while the level is steady.
-- **Fresh air (420 ppm)**: takes the lowest level of the last 7 days as fresh air. Air the room
+- **Fresh air (430 ppm)**: takes the lowest level of the last 7 days as fresh air. Air the room
   well for at least 15 minutes before, while the app is open; otherwise all values will be much
   too low.
 
-After that, the app repeats the calibration by itself: when values fall below 420 ppm, and after
-7 days if the room was aired. With a good reference point, values are typically 25 to 45 ppm off
+After that, the app repeats the calibration by itself: when values fall below 430 ppm, and after
+7 days if the room was aired. This weekly correction lowers the values by 20 ppm at most, in case the
+app was not open during an airing. With a good reference point, values are typically 25 to 45 ppm off
 those of Netatmo.
 
 ## Protocol

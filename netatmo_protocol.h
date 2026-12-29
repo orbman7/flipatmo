@@ -135,8 +135,9 @@ typedef struct {
  * later readings up to 1900 ppm agree. */
 #define NETATMO_CO2_RATE      451e-7f /* per count */
 #define NETATMO_CO2_OFFSET    2000.0f /* ppm */
-#define NETATMO_FRESH_AIR_PPM 420
-/* The signal rises by 23500 counts from 5000 ppm, the most a module measures, to 420. */
+#define NETATMO_FRESH_AIR_PPM 430 /* global average of winter 2026/27 */
+#define NETATMO_CO2_STEP_PPM  20 /* most that a weekly calibration lowers the values */
+/* The signal rises by 23500 counts from 5000 ppm, the most a module measures, to 430. */
 #define NETATMO_CO2_RISE_MAX  25000
 
 /* Estimated CO2 in ppm, clamped to 300..5000. */
@@ -150,6 +151,10 @@ bool netatmo_co2_below_fresh_air(const NetatmoCo2Cal* cal, uint32_t raw);
  * It is the lower one of both, so that a single wrong signal cannot spoil a
  * calibration. */
 uint32_t netatmo_co2_new_fresh_air(const NetatmoCo2Cal* cal, uint32_t previous, uint32_t raw);
+
+/* The level to set in a weekly calibration for the lowest level of the last days: nearer to
+ * fresh air, but only by one step, as the app may have missed the airings. */
+uint16_t netatmo_co2_weekly_ppm(uint16_t lowest_ppm);
 
 /* Received CO2 signals, to compare with a value from the Netatmo app */
 typedef struct {

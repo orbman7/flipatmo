@@ -445,7 +445,7 @@ static void
         sizeof(line),
         "Reference: %u ppm%s",
         cal->ppm,
-        cal->ppm == NETATMO_FRESH_AIR_PPM ? " (fresh air)" : "");
+        cal->ppm <= NETATMO_FRESH_AIR_PPM ? " (fresh air)" : "");
     canvas_draw_str(canvas, 2, 34, line);
     snprintf(line, sizeof(line), "at raw value: %lu", (unsigned long)cal->raw);
     canvas_draw_str(canvas, 2, 43, line);

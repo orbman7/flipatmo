@@ -171,7 +171,8 @@ static uint8_t calibrate_due(const App* app, uint32_t id) {
     return CO2_CAL_DAYS;
 }
 
-/* Repeats a calibration under the same condition as in calibrate_answer().  A
+/* Repeats a calibration under the same condition as in calibrate_answer(), but lowers the
+ * values by one step at most.  A
  * failed try is saved with its date, so the next one, a day later at the earliest,
  * only reads the days since then. */
 static void calibrate_repeat(App* app, uint32_t id, uint32_t raw) {
@@ -185,7 +186,7 @@ static void calibrate_repeat(App* app, uint32_t id, uint32_t raw) {
     bool saved;
     if(allowed) {
         saved = calibration_store(
-            app, (NetatmoCo2Cal){.id = id, .raw = raw, .ppm = NETATMO_FRESH_AIR_PPM});
+            app, (NetatmoCo2Cal){.id = id, .raw = raw, .ppm = netatmo_co2_weekly_ppm(ppm)});
     } else {
         app->co2_cal[cal - app->co2_cal].checked = date_today();
         saved = co2_cal_save(app);
@@ -307,7 +308,7 @@ enum {
     CalibrateDelete, /* only with a calibration */
 };
 static const char* const calibrate_options[] = {
-    "Fresh air (420 ppm)",
+    "Fresh air (430 ppm)",
     "Enter ppm value",
     "Delete calibration"};
 

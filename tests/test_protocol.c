@@ -558,7 +558,7 @@ int main(void) {
     assert(netatmo_co2_ppm(&cals[0], 0xffffffff) == 300);
 
     /* Below fresh air: only until that signal is the new calibration. */
-    NetatmoCo2Cal low = {0, 157000, 420, 0, 0};
+    NetatmoCo2Cal low = {0, 157000, NETATMO_FRESH_AIR_PPM, 0, 0};
     assert(!netatmo_co2_below_fresh_air(&low, 157000));
     assert(!netatmo_co2_below_fresh_air(&low, 156000));
     assert(netatmo_co2_below_fresh_air(&low, 157100));
@@ -577,6 +577,10 @@ int main(void) {
     assert(netatmo_co2_new_fresh_air(&low, 0, 157300) == 0);
     assert(netatmo_co2_new_fresh_air(&low, 156000, 164500) == 0);
     assert(netatmo_co2_new_fresh_air(&low, 164500, 156000) == 0);
+    /* Weekly calibration: one step at most, and never below fresh air */
+    assert(netatmo_co2_weekly_ppm(500) == 480 && netatmo_co2_weekly_ppm(451) == 431);
+    assert(netatmo_co2_weekly_ppm(450) == 430 && netatmo_co2_weekly_ppm(440) == 430);
+    assert(netatmo_co2_weekly_ppm(400) == 430 && netatmo_co2_weekly_ppm(300) == 430);
     NetatmoCo2Cal two[] = {{1, 5, 420, 0, 0}, {2, 6, 420, 0, 0}};
     assert(netatmo_co2_cal_find(two, 2, 2) == &two[1]);
     assert(!netatmo_co2_cal_find(two, 1, 2) && !netatmo_co2_cal_find(two, 0, 1));

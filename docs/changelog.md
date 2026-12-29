@@ -1,3 +1,8 @@
+Unreleased:
+
+- CO2 calibration: fresh air counts as 430 ppm instead of 420.
+- The weekly CO2 calibration lowers the values by 20 ppm at most.
+
 v1.4:
 
 - Trends for base stations: missed answers of each module, and heat demand of heating systems.

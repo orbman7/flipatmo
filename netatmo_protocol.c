@@ -750,6 +750,11 @@ uint32_t netatmo_co2_new_fresh_air(const NetatmoCo2Cal* cal, uint32_t previous, 
     return previous < raw ? previous : raw;
 }
 
+uint16_t netatmo_co2_weekly_ppm(uint16_t lowest_ppm) {
+    if(lowest_ppm <= NETATMO_FRESH_AIR_PPM + NETATMO_CO2_STEP_PPM) return NETATMO_FRESH_AIR_PPM;
+    return lowest_ppm - NETATMO_CO2_STEP_PPM;
+}
+
 const NetatmoCo2Cal* netatmo_co2_cal_find(const NetatmoCo2Cal* cals, uint8_t count, uint32_t id) {
     for(uint8_t i = 0; i < count; ++i) {
         if(cals[i].id == id) return &cals[i];

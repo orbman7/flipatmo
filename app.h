@@ -26,7 +26,7 @@
 #define CO2_SAMPLES     6 /* one comes every 5 minutes or so */
 #define CO2_CAL_DAYS    7 /* CSV files to search for the lowest level */
 /* A lowest level above this is no fresh air.  A room that was only partly aired
- * reached 570 ppm: taking that for 420 would make all values 200 ppm too low. */
+ * reached 570 ppm: taking that for fresh air would make all values 200 ppm too low. */
 #define CO2_CAL_MAX_PPM 500
 #define CO2_ENTER_MIN   NETATMO_FRESH_AIR_PPM /* ppm value from the Netatmo app */
 #define CO2_ENTER_MAX   5000
