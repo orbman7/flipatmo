@@ -1078,7 +1078,10 @@ void netatmo_stream_feed(
                 const uint8_t* b = slot->data;
                 uint32_t id = (uint32_t)b[1] << 24 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 8 |
                               b[4];
-                if(netatmo_is_blocked(stream->blocked, stream->blocked_max, id)) continue;
+                if(netatmo_is_blocked(stream->blocked, stream->blocked_max, id)) {
+                    stream->active = 0;
+                    break;
+                }
                 NetatmoReading reading;
                 bool valid = netatmo_decode_frame(slot->data, slot->size, &reading);
                 if(!valid && stream->learned_sync && slot->sync == stream->learned_sync &&
@@ -1089,8 +1092,13 @@ void netatmo_stream_feed(
                 }
                 if(valid) {
                     reading.sync = slot->sync;
-                    if(reading.kind != NetatmoKindOther) stream->learned_sync = slot->sync;
                     callback(&reading, context);
+                    if(reading.kind == NetatmoKindOther) continue;
+                    stream->learned_sync = slot->sync;
+                    /* What else started before the end of this frame is a shifted copy of it,
+                     * which could pass the CRC by chance and look like an unknown device. */
+                    stream->active = 0;
+                    break;
                 }
             }
 

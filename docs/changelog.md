@@ -7,6 +7,7 @@ Unreleased:
 - Simpler detail pages and base station screensavers, with icons for the types of modules.
 - A crosshair marks the nearest device, on the screensaver and in *Locate module*.
 - List: five devices at a time, with smaller bars at the top and bottom, and a scrollbar.
+- Fixed: known devices sometimes also appeared under a wrong, unknown ID.
 - Uses less memory.
 
 v1.4:

@@ -445,8 +445,44 @@ static void test_long_polls(void) {
     assert(decode_base(none, sizeof(none), &r) && r.kind == NetatmoKindOther);
 }
 
+/* A frame read one bit late: twice the length, and by chance a right CRC over what follows. */
+static void test_shifted_copy(void) {
+    uint8_t status[9] = {0x06, 0x01, 0x12, 0x91, 0x02, 0x7d, 0xac};
+    uint16_t crc = netatmo_crc16(status, 7);
+    status[7] = (uint8_t)(crc >> 8);
+    status[8] = (uint8_t)crc;
+    uint8_t copy[15] = {0};
+    for(uint8_t i = 0; i < 9; ++i)
+        copy[i] = (uint8_t)(status[i] << 1 | (i < 8 ? status[i + 1] >> 7 : 0));
+    crc = netatmo_crc16(copy, 13);
+    copy[13] = (uint8_t)(crc >> 8);
+    copy[14] = (uint8_t)crc;
+    NetatmoReading r;
+    assert(netatmo_decode_frame(copy, sizeof(copy), &r) && r.id == 0x02252204);
+
+    Bits b = {0};
+    put_frame(&b, 0x8e4b, status, 0);
+    put(&b, status, 1);
+    put(&b, copy, sizeof(copy) * 8);
+    put_frame(&b, 0x8e4b, base, sizeof(base));
+    Sink sink = run(&b, 1);
+    assert(sink.count == 2 && sink.first.id == 0x01129102 && sink.last.id == 0x005a907e);
+
+    /* nor does it appear when the device itself is blocked */
+    uint32_t blocked[1] = {0x01129102};
+    NetatmoStream stream;
+    netatmo_stream_reset(&stream);
+    stream.blocked = blocked;
+    stream.blocked_max = 1;
+    memset(&sink, 0, sizeof(sink));
+    netatmo_stream_feed(&stream, b.data, b.bits / 8 + 1, on_frame, &sink);
+    assert(sink.count == 1 && sink.last.id == 0x005a907e);
+}
+
 int main(void) {
     NetatmoReading r;
+
+    test_shifted_copy();
 
     test_fahrenheit();
 

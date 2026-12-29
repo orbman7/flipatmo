@@ -434,17 +434,29 @@ rtl_433 -f 868.95M -s 1024k -R 0 -X 'n=netatmo,m=FSK_PCM,s=10,l=10,r=800,preambl
 | Outdoor module of 2012 with four cells | any recording |
 | Signals at +115 kHz seen by an rtl_433 user | a recording over a wider band |
 
-**Not identified:** frames of length `0C` and `14` with a correct CRC, `0B` as second ID byte, no `7D` and another ID
-pattern. After a regular start the data looks random, so it may be encrypted. [G] They could come from one of the products below.
+**Shifted copies.** A receiver that accepts any sync word can start a frame some bits too early or too late. The length is then
+wrong and noise follows the real frame, but about one in 65536 passes the CRC. Five "unknown devices" here were such copies of
+known ones. [C] Usual signs of one bit too late: length `0C` or `14` (twice `06` and `0A`), and `FB` where `7D` should be.
+Shift the frame by one to seven bits and test the CRC again before looking for a new device.
 
 **Related products** that may use the same or a similar radio. None was recorded knowingly:
 
 | Product | Radio in Europe | |
 | --- | --- | --- |
-| Netatmo door and window sensors DTG01 | 868.9-869.1 and 869.7-869.9 MHz, 16 mW, as the thermostat; also Bluetooth | [P] |
+| Netatmo door and window sensors DTG01, see below | 868.9-869.1 and 869.7-869.9 MHz, 16 mW, as the thermostat | [P] |
 | Bubendorff shutters with the iDiamant gateway | 868.95 MHz, 16 mW; perhaps Bubendorff's own protocol | [P] |
 | Velux Active: climate sensor NXS01, departure switch NXD01 | 863-870 MHz, 15 mW, besides io-homecontrol for the windows | [P] |
 | Vaillant vSMART, Saunier Duval and Bulex MiGo | 868 MHz, 10 mW; users call them rebranded Netatmo thermostats | [P] |
+
+**Door and window sensors** are the closest relatives, but no frame of one is known:
+
+- They send to Netatmo's indoor camera, up to 12 per camera. A teardown found a CC110L in the camera for this. [P]
+- US channels 916.4 and 922.4 MHz, GFSK, with lines 50 kHz apart in the spectrum, so the same 100 kbit/s. [L]
+- Two AAA cells for up to 2 years. They report opening, movement and vibration. Bluetooth is only for the setup. [P]
+- Netatmo's servers know battery, firmware (58 in one sample) and signal level of a sensor. In that sample it was last seen 22
+  hours after its last activity, so it also reports without an event. [P] How often is unknown.
+- Likely signs of one: `7D` and a link level as in other frames, about 2300 to 3200 mV in bytes 7-8, few changing
+  bytes, and extra frames when a door moves. [G]
 
 **Not the same:** wireless M-Bus of utility meters has nearly the same radio settings (868.95 MHz, 100 kbit/s, ±50 kHz),
 but another coding and checksum. Legrand and Intuis products "with Netatmo" use 2.4 GHz.
@@ -475,7 +487,11 @@ but another coding and checksum. Legrand and Intuis products "with Netatmo" use 
   Schematics and descriptions of operation are not public.
 - Netatmo on its protocol: [help centre](https://helpcenter.netatmo.com/hc/en-us/articles/5603907477266-How-do-the-Relay-and-the-Smart-Thermostat-communicate)
   (read only as a search result).
-- Related products: [door sensors](http://www.netatmo.com/declaration/dtg),
+- Related products: door sensors: [declaration](http://www.netatmo.com/declaration/dtg),
+  [test report](https://fccid.io/N3A-DTG01/Test-Report/Test-Report-2674758),
+  [manual](https://fccid.io/N3A-DTG01/User-Manual/User-Manual-2674756),
+  [teardown of the camera](https://www.fictiv.com/teardowns/netatmo-welcome-indoor-security-camera-teardown),
+  [server data](https://community.home-assistant.io/t/netatmo-expose-nacamdoortag-as-sensors/544614);
   [iDiamant](https://www.manualslib.com/manual/1593174/Bubendorff-Idiamant-With-Netatmo.html?page=10),
   [Velux Active](https://www.veluxsolutions.com/apps/LPI.nsf/0/24A939C1520BBBCD852582B2004C772E/$file/KIX%20300%20Installation%20instruction.pdf),
   [Vaillant](https://github.com/john30/ebusd/discussions/832);
