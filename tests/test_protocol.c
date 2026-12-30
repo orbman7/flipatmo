@@ -479,10 +479,51 @@ static void test_shifted_copy(void) {
     assert(sink.count == 1 && sink.last.id == 0x005a907e);
 }
 
+/* Frequencies of devices with unknown frames: nothing is decoded or dropped but polls. */
+static void test_raw_band(void) {
+    uint8_t odd[sizeof(outdoor)];
+    memcpy(odd, outdoor, sizeof(odd));
+    odd[7] = 0; /* impossible voltage */
+    odd[8] = 0;
+    uint16_t crc = netatmo_crc16(odd, sizeof(odd) - 2);
+    odd[sizeof(odd) - 2] = (uint8_t)(crc >> 8);
+    odd[sizeof(odd) - 1] = (uint8_t)crc;
+
+    Bits b = {0};
+    put_frame(&b, 0x1234, odd, sizeof(odd));
+    assert(run(&b, 1).count == 0);
+    put_frame(&b, 0x1234, base, sizeof(base));
+    Sink sink = {0};
+    NetatmoStream stream;
+    netatmo_stream_reset(&stream);
+    stream.band = 8694;
+    netatmo_stream_feed(&stream, b.data, b.bits / 8 + 1, on_frame, &sink);
+    assert(sink.count == 2 && sink.first.kind == NetatmoKindOther && !sink.first.fields);
+    assert(sink.first.id == 0x015a9102 && sink.last.kind == NetatmoKindBase);
+    char row[800];
+    assert(netatmo_csv_row(&sink.first, "t", 0, 0, NULL, -90, row, sizeof(row)));
+    assert(strstr(row, ",Unknown,,,,,,,,,-90,869.4 MHz sync 1234 data 19015A91027DAD0000"));
+    assert(netatmo_csv_row(&sink.last, "t", 0, 0, NULL, -90, row, sizeof(row)));
+    assert(strstr(row, ",02 03 at 869.4 MHz"));
+
+    /* A row for each change, but not for another signal level, and one after 5 minutes */
+    NetatmoPollRows rows = {0};
+    NetatmoReading r = sink.first;
+    assert(netatmo_raw_row_due(&rows, &r, 1000) && !netatmo_raw_row_due(&rows, &r, 7000));
+    r.raw[6]++;
+    assert(!netatmo_raw_row_due(&rows, &r, 13000));
+    r.raw[9]++;
+    assert(netatmo_raw_row_due(&rows, &r, 14000));
+    r.raw[9]--;
+    assert(netatmo_raw_row_due(&rows, &r, 15000) && !netatmo_raw_row_due(&rows, &r, 314000));
+    assert(netatmo_raw_row_due(&rows, &r, 315000));
+}
+
 int main(void) {
     NetatmoReading r;
 
     test_shifted_copy();
+    test_raw_band();
 
     test_fahrenheit();
 

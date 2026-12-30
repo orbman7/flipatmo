@@ -5,12 +5,17 @@
  * ascending MDMCFG order, so hand-written addresses are easy to get wrong. */
 #include <cc1101_regs.h>
 
-/* Measured on a real station.  Often given as 868.95 MHz, but the EU declarations of the
- * heating devices list 868.9 to 869.1 MHz, so it is probably 869.0. */
-#define FREQUENCY_EU 868990000u
-/* Experimental, never tried with a US station.  The FCC filings give 916.0 MHz for
- * normal operation; second channels (916.8 to 922.0) are probably for pairing. */
-#define FREQUENCY_US 916000000u
+const Band bands[BAND_COUNT] = {
+    /* Measured on a real station.  Often given as 868.95 MHz, but the EU declarations of the
+     * heating devices list 868.9 to 869.1 MHz, so it is probably 869.0. */
+    {868990000, 0, "EU", "869.0", NULL},
+    /* Perhaps door and window sensors: see section 10 of docs/protocol.md.  Never tried with one. */
+    {869400000, 8694, "EU 869.4", "869.4", "Door sensors: experimental"},
+    /* Never tried with a US station.  The FCC filings give 916.0 MHz for normal operation;
+     * second channels (916.8 to 922.0) are probably for pairing. */
+    {916000000, 0, "US", "916.0", "US band: experimental"},
+    {916400000, 9164, "US 916.4", "916.4", "Door sensors: experimental"},
+};
 
 #define STREAM_STALL_MS 3000
 
@@ -125,7 +130,8 @@ static void radio_restart_rx(App* app) {
 static void radio_configure(App* app) {
     /* Resets the chip first, so any previous state (even sleep) is fine. */
     furi_hal_subghz_load_custom_preset(netatmo_radio_preset);
-    uint32_t frequency = app->region_us ? FREQUENCY_US : FREQUENCY_EU;
+    const uint32_t frequency = bands[app->band].hz;
+    app->stream.band = bands[app->band].raw_band;
     furi_hal_subghz_set_frequency_and_path(frequency);
     FURI_LOG_I(TAG, "tuned to %lu Hz", (unsigned long)frequency);
     radio_restart_rx(app);
@@ -194,8 +200,10 @@ static int32_t rx_thread_callback(void* context) {
 }
 
 void radio_start(App* app) {
-    if(!furi_hal_subghz_is_frequency_valid(FREQUENCY_EU) ||
-       !furi_hal_subghz_is_frequency_valid(FREQUENCY_US)) {
+    bool supported = true;
+    for(uint8_t i = 0; i < BAND_COUNT; ++i)
+        supported = supported && furi_hal_subghz_is_frequency_valid(bands[i].hz);
+    if(!supported) {
         FURI_LOG_E(TAG, "Frequency not supported by this firmware");
         app->radio_ok = false;
         return;

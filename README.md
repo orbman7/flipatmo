@@ -143,8 +143,11 @@ on the keyboard for a space. The name of a base station also stands for its home
 ### Config
 
 - **Temperature**: °C or °F. CSV files always use °C.
-- **Frequency**: `EU 868` (869.0 MHz), or `US 916`, which is **experimental and has never
-  received a real station**; reports are welcome.
+- **Frequency** in MHz: `869.0` (Europe, default) or `916.0` (US). The US one is **experimental
+  and has never received a real station**; reports are welcome.
+  `869.4` (Europe) and `916.4` (US) are for research: Netatmo's door and window sensors may use
+  them. The app then shows devices as unknown and saves their raw frames, but does not receive
+  your weather station.
 - **Devices**: [what to show and save](#choose-the-devices): `All`, a home or a single device. Left
   and Right only choose, OK sets it. Only devices received so far are offered.
 - **Hide bases**: neither shows nor saves base stations.
@@ -191,7 +194,7 @@ without any recent one, the screensaver ends.
 ### Saved readings
 
 Each reading is a row in the CSV file of the day, in `/ext/apps_data/flipatmo/` on the SD
-card. The first line of the file names the columns. Two kinds of devices send too often to save
+card. The first line of the file names the columns. Some devices send too often to save
 everything:
 
 - **Valves, thermostats and rain gauges**: changes only, but at least one row every 5 minutes. The
@@ -202,6 +205,9 @@ everything:
   Since the last row, it did not hear module 02 in 12 of 94 polls (`M>B`, module to base), and
   module 02 had not heard the base in 3 of 80 frames (`B>M`). `value` and `data` are other
   content of the polls, mostly of unknown meaning.
+- **At 869.4 and 916.4 MHz**: a row for each frame that differs from the last one of that device,
+  and at least one every 5 minutes. The last column has the frequency, the sync word and the whole
+  frame.
 
 ### Trends and history
 

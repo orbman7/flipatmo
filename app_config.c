@@ -114,9 +114,10 @@ static void config_devices_reset(App* app) {
     config_show_devices(app);
 }
 
-static void config_region_changed(VariableItem* item) {
+static void config_band_changed(VariableItem* item) {
     App* app = variable_item_get_context(item);
-    app->region_us = config_switched(item, "EU 868", "US 916");
+    app->band = variable_item_get_current_value_index(item);
+    variable_item_set_current_value_text(item, bands[app->band].name);
     app->retune = true;
     config_store(app);
 }
@@ -208,8 +209,9 @@ VariableItemList* config_list_alloc(App* app) {
     VariableItemList* list = variable_item_list_alloc();
     VariableItem* item = variable_item_list_add(list, "Temperature", 2, config_temp_changed, app);
     config_show_switch(item, app->fahrenheit, "C", "F");
-    item = variable_item_list_add(list, "Frequency", 2, config_region_changed, app);
-    config_show_switch(item, app->region_us, "EU 868", "US 916");
+    item = variable_item_list_add(list, "Frequency", BAND_COUNT, config_band_changed, app);
+    variable_item_set_current_value_index(item, app->band);
+    variable_item_set_current_value_text(item, bands[app->band].name);
     app->config_devices = variable_item_list_add(list, "Devices", 1, config_devices_changed, app);
     item = variable_item_list_add(list, "Hide bases", 2, config_bases_changed, app);
     config_show_switch(item, app->hide_bases, "Off", "On");

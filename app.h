@@ -241,8 +241,8 @@ typedef struct {
     uint32_t data_checked; /* date when that was done last */
     uint8_t data_days; /* the question is about data older than this, or DATA_ALL */
 
-    volatile bool region_us;
-    volatile bool retune; /* tells the receiver thread that the region changed */
+    volatile uint8_t band; /* in bands[] */
+    volatile bool retune; /* tells the receiver thread that the frequency changed */
     volatile uint16_t co2_alert; /* ppm, highlighted from this level on */
     bool co2_beep;
     volatile bool hide_bases; /* no base stations in the list */
@@ -359,6 +359,17 @@ void csv_append(App* app, RxFrame* frame);
 
 /* --- app_radio.c --- */
 
+/* Frequencies to choose from */
+typedef struct {
+    uint32_t hz;
+    uint16_t raw_band; /* see NetatmoStream.band */
+    const char* id; /* in the config file */
+    const char* name; /* MHz */
+    const char* hint; /* while nothing is received; NULL if tested */
+} Band;
+#define BAND_COUNT 4
+extern const Band bands[BAND_COUNT];
+
 void radio_start(App* app);
 void radio_stop(App* app);
 
@@ -392,6 +403,7 @@ void clear_sensors(App* app);
 void remove_device(App* app, uint32_t id);
 void arrange_sensors(App* app);
 bool base_row_due(App* app, NetatmoReading* base, uint32_t* cycle_ms, NetatmoPollCounts* counts);
+bool raw_row_due(App* app, const NetatmoReading* reading);
 bool heating_row_due(App* app, NetatmoReading* reading);
 void select_previous(App* app);
 void select_next(App* app);

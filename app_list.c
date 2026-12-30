@@ -271,7 +271,7 @@ static void draw_status_bar(Canvas* canvas, const App* app, bool more) {
     static const uint8_t waves[] = {0x3e, 0x41, 0x1c, 0x00, 0x08}; /* 7x5 */
     char text[32];
     canvas_draw_line(canvas, 0, 57, 127, 57);
-    draw_tiny(canvas, 2, 64, AlignLeft, app->region_us ? "916 MHz" : "869 MHz");
+    draw_tiny(canvas, 2, 64, AlignLeft, bands[app->band].name);
     canvas_draw_xbm(canvas, 38, 59, 7, 5, waves);
     snprintf(text, sizeof(text), "%lu", (unsigned long)app->frames_total);
     draw_tiny(canvas, 47, 64, AlignLeft, text);
@@ -358,9 +358,9 @@ void draw_main(Canvas* canvas, void* context) {
                 46,
                 AlignCenter,
                 AlignBottom,
-                app->region_us ? "US band: experimental" :
-                app->only      ? "Other devices are hidden" :
-                                 "Weather and heating");
+                app->only             ? "Other devices are hidden" :
+                bands[app->band].hint ? bands[app->band].hint :
+                                        "Weather and heating");
         } else {
             canvas_draw_str_aligned(canvas, 64, 36, AlignCenter, AlignBottom, "Radio init failed");
         }

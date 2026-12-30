@@ -111,7 +111,9 @@ void config_load(App* app) {
         }
         flipper_format_rewind(file);
         if(flipper_format_read_string(file, CONFIG_REGION, text)) {
-            app->region_us = furi_string_equal_str(text, "US");
+            for(uint8_t i = 0; i < BAND_COUNT; ++i) {
+                if(furi_string_equal_str(text, bands[i].id)) app->band = i;
+            }
         }
         flipper_format_rewind(file);
         uint32_t days = 0;
@@ -159,7 +161,7 @@ bool config_save(const App* app) {
         ": %u\n" CONFIG_BASES ": %s\n" CONFIG_DEVICES ": %s\n",
         CONFIG_VERSION,
         app->fahrenheit ? "F" : "C",
-        app->region_us ? "US" : "EU",
+        bands[app->band].id,
         app->keep_days,
         app->co2_alert,
         app->co2_beep ? "true" : "false",
@@ -534,6 +536,8 @@ void csv_append(App* app, RxFrame* frame) {
         reading->kind == NetatmoKindRain ||
         netatmo_reading_system(reading) == NetatmoSystemHeating) {
         if(!heating_row_due(app, reading)) return;
+    } else if(reading->band) {
+        if(!raw_row_due(app, reading)) return;
     } else if(!(reading->fields & NetatmoFieldBattery) && reading->kind != NetatmoKindOther) {
         return;
     }

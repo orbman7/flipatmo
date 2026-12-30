@@ -131,6 +131,7 @@ typedef struct {
 
     uint8_t raw[NETATMO_FRAME_MAX]; /* LEN, payload, CRC */
     uint8_t raw_size;
+    uint16_t band; /* of a stream that takes frames as they are, see there; otherwise 0 */
 } NetatmoReading;
 
 /* Local time in the frame of a heating module, in seconds since 2000-01-01, 0 if there is none.
@@ -286,6 +287,9 @@ uint32_t netatmo_poll_hash(const NetatmoReading* base);
 bool netatmo_poll_repeat_due(const NetatmoPollRows* rows, uint32_t time);
 /* True if a poll with this data is to be saved, which is then taken as done. */
 bool netatmo_poll_row_due(NetatmoPollRows* rows, uint32_t data, uint32_t time);
+/* A frame that is not decoded: due when it differs from the last row, so that no event is
+ * missed, and without a change after 5 minutes.  The signal level in it does not count. */
+bool netatmo_raw_row_due(NetatmoPollRows* rows, const NetatmoReading* reading, uint32_t time);
 
 /* The same for the frames of heating modules and rain gauges, but the first five are always saved,
  * and one at least every 5 minutes. */
@@ -380,6 +384,9 @@ typedef struct {
      * change an entry at any time; 0 = unused.  Set after netatmo_stream_reset(). */
     const volatile uint32_t* blocked;
     uint8_t blocked_max;
+    /* On a frequency of devices with unknown frames, in 0.1 MHz: only the polls of a base are
+     * decoded, any other frame with a valid CRC is NetatmoKindOther.  0 = decode all. */
+    uint16_t band;
 } NetatmoStream;
 
 /* The base station (00 <station> 90 7E) of a module (01 <station> 91 <number>), or the base

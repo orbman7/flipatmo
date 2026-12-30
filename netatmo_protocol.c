@@ -295,7 +295,8 @@ void netatmo_valve_merge(NetatmoReading* reading, const NetatmoReading* previous
     }
 }
 
-bool netatmo_decode_frame(const uint8_t* b, size_t size, NetatmoReading* out) {
+/* Checks length and CRC, and takes the frame as it is. */
+static bool take_frame(const uint8_t* b, size_t size, NetatmoReading* out) {
     if(size < 1) return false;
     uint8_t len = b[0];
     if(len < NETATMO_LEN_MIN || len > NETATMO_LEN_MAX) return false;
@@ -309,6 +310,21 @@ bool netatmo_decode_frame(const uint8_t* b, size_t size, NetatmoReading* out) {
     memcpy(out->raw, b, total);
     out->raw_size = (uint8_t)total;
     out->id = ((uint32_t)b[1] << 24) | ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 8) | b[4];
+    return true;
+}
+
+/* Of a device that may not be from a weather station or heating system */
+static bool decode_unknown(const uint8_t* b, size_t size, NetatmoReading* out) {
+    if(!take_frame(b, size, out)) return false;
+    if(b[1] == 0x00 && decode_poll(b, out)) return true;
+    out->kind = NetatmoKindOther;
+    out->fields = 0;
+    return true;
+}
+
+bool netatmo_decode_frame(const uint8_t* b, size_t size, NetatmoReading* out) {
+    if(!take_frame(b, size, out)) return false;
+    uint8_t len = b[0];
 
     /*
      * The known base ID starts with 0x00 and known module IDs with 0x01.  A
@@ -489,6 +505,17 @@ bool netatmo_heating_row_due(NetatmoPollRows* rows, const NetatmoReading* readin
     return netatmo_poll_row_due(rows, hash, time);
 }
 
+bool netatmo_raw_row_due(NetatmoPollRows* rows, const NetatmoReading* reading, uint32_t time) {
+    uint32_t hash = 2166136261u;
+    for(uint8_t i = 0; i <= reading->raw[0]; ++i)
+        if(i != 6) hash = hash_add(hash, reading->raw[i]);
+    if(rows->count && hash == rows->data && !netatmo_poll_repeat_due(rows, time)) return false;
+    rows->count = 1;
+    rows->data = hash;
+    rows->last = time;
+    return true;
+}
+
 uint32_t netatmo_poll_hash(const NetatmoReading* base) {
     if(!base->poll_data) return 0;
     uint32_t hash = 2166136261u; /* FNV-1a */
@@ -600,7 +627,7 @@ bool netatmo_csv_row(
     size_t size) {
     char temp[12] = "", humidity[8] = "", ppm[8] = "", co2[12] = "";
     char wind[12] = "", wind_dir[8] = "", battery[8] = "", link[8] = "";
-    char raw[672] = ""; /* the most: a poll with all that can be added */
+    char raw[688] = ""; /* the most: a poll with all that can be added */
     uint8_t fields = reading->fields;
 
     if(fields & NetatmoFieldTemp) {
@@ -646,6 +673,13 @@ bool netatmo_csv_row(
     if(reading->kind == NetatmoKindRain) {
         text = snprintf(raw, sizeof(raw), "count %u data ", reading->rain_count);
     }
+    char band[16] = "";
+    if(reading->band) {
+        snprintf(band, sizeof(band), "%u.%u MHz", reading->band / 10, reading->band % 10);
+        if(reading->kind == NetatmoKindOther) {
+            text = snprintf(raw, sizeof(raw), "%s sync %04X data ", band, reading->sync);
+        }
+    }
     if(text || reading->kind == NetatmoKindOther) {
         for(uint8_t i = 0; i < reading->raw_size && i < NETATMO_FRAME_MAX; ++i) {
             snprintf(&raw[text + i * 2], 3, "%02X", reading->raw[i]);
@@ -674,6 +708,10 @@ bool netatmo_csv_row(
         if(counts) {
             size_t used = strlen(raw);
             poll_counts_text(counts, &raw[used], sizeof(raw) - used);
+        }
+        if(band[0]) {
+            size_t used = strlen(raw);
+            snprintf(&raw[used], sizeof(raw) - used, " at %s", band);
         }
         if(reading->poll_data) {
             size_t used = strlen(raw);
@@ -1060,8 +1098,10 @@ void netatmo_stream_feed(
                     break;
                 }
                 NetatmoReading reading;
-                bool valid = netatmo_decode_frame(slot->data, slot->size, &reading);
-                if(!valid && stream->learned_sync && slot->sync == stream->learned_sync &&
+                bool valid = stream->band ? decode_unknown(slot->data, slot->size, &reading) :
+                                            netatmo_decode_frame(slot->data, slot->size, &reading);
+                if(!valid && !stream->band && stream->learned_sync &&
+                   slot->sync == stream->learned_sync &&
                    (slot->data[0] == NETATMO_LEN_TEMP_HUM || slot->data[0] == NETATMO_LEN_CO2 ||
                     slot->data[0] == NETATMO_LEN_CONST || slot->data[0] == NETATMO_LEN_CO2_EXT)) {
                     valid = repair_lost_zero(slot->data, slot->size, &reading) &&
@@ -1069,6 +1109,7 @@ void netatmo_stream_feed(
                 }
                 if(valid) {
                     reading.sync = slot->sync;
+                    reading.band = stream->band;
                     callback(&reading, context);
                     if(reading.kind == NetatmoKindOther) continue;
                     stream->learned_sync = slot->sync;

@@ -433,7 +433,7 @@ rtl_433 -f 868.95M -s 1024k -R 0 -X 'n=netatmo,m=FSK_PCM,s=10,l=10,r=800,preambl
 | US station in practice | any recording |
 | Outdoor module of 2012 with four cells | any recording |
 | Signals at +115 kHz seen by an rtl_433 user | a recording over a wider band |
-| Door and window sensors: this protocol? Which channel? | recording near a known one while it is opened, at 869.0 and 869.4 MHz |
+| Door and window sensors: this protocol? Which channel? | recording near a known one while it is opened, at 869.0 and 869.4 MHz (US: 916.0 and 916.4); Flipatmo can do both |
 | Does the indoor camera poll its sensors like a base station? | recording near a camera that has sensors |
 
 **Shifted copies.** A receiver that accepts any sync word can start a frame some bits too early or too late. The length is then

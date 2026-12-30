@@ -429,6 +429,16 @@ bool heating_row_due(App* app, NetatmoReading* reading) {
     return due;
 }
 
+/* Frames of the experimental frequencies, see netatmo_raw_row_due(); also of a device that is
+ * not listed yet, as it might be the only one that is ever received */
+bool raw_row_due(App* app, const NetatmoReading* reading) {
+    furi_mutex_acquire(app->mutex, FuriWaitForever);
+    Sensor* sensor = sensor_find(app, reading->id);
+    bool due = !sensor || netatmo_raw_row_due(&sensor->poll_rows, reading, furi_get_tick());
+    furi_mutex_release(app->mutex);
+    return due;
+}
+
 /* The system volume applies. */
 static const NotificationSequence sequence_co2_beep = {
     &message_note_c7,
