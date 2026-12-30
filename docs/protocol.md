@@ -139,6 +139,25 @@ stations and four heating systems): [C] for the pattern, [L] for the meaning
 - Only the station byte differs, so two stations can have the same IDs. The sync word helps
   to tell them apart.
 
+### Pairing
+
+No frame of the pairing is known, neither published nor recorded here.
+
+- **Frequency, US:** 916.8 MHz in the reports of the NWS03. The first generation (2012) only lists 916.0 MHz, so it
+  probably paired on the normal channel. [P] for the frequencies, [G] for the first generation
+- **Frequency, Europe:** probably 869.8 MHz, see [section 2](#2-radio-layer). [G]
+- **Steps:** started in Netatmo's app. The batteries go into the module only when the app asks for them, with the
+  module near the base. To replace a module, the old one has to stay without batteries. [P] So the module
+  probably calls when it gets power, and the base only listens for it after the start in the app. [G]
+- **Radio and frame:** probably as in normal use, as the same chip handles sync word, length and checksum. [G]
+- **Sync word:** a new module cannot know the one of the station, so pairing probably starts with a common one, and
+  the module then receives sync word, ID and slot. [G]
+- **Unknown:** the messages, whether they are encrypted, and whether the second channel is also used
+  after a change of batteries or a restart of the base.
+
+To record it, accept any sync word and listen at 869.8 MHz (US: 916.8), then once more on the normal channel.
+Pairing a module again might change its ID.
+
 ## 5. Timing
 
 ### Cycle and slots
@@ -428,7 +447,7 @@ rtl_433 -f 868.95M -s 1024k -R 0 -X 'n=netatmo,m=FSK_PCM,s=10,l=10,r=800,preambl
 | Command `27` | polls and valve frames from before and after it, with other values than 36 |
 | Constants of indoor modules | more modules, with their serial numbers and CO2 offsets |
 | Origin of sync word and station byte | both for more stations, with their MAC addresses |
-| Pairing: frames, and the frequency in Europe | recording around 869.8 MHz while adding a module |
+| Pairing: frames, and the frequency in Europe ([what is known](#pairing)) | recording at 869.8 MHz while adding a module, changing batteries or restarting the base |
 | Module without base, firmware updates | recording with the base unplugged, or during an update |
 | US station in practice | any recording |
 | Outdoor module of 2012 with four cells | any recording |
@@ -503,7 +522,9 @@ but another coding and checksum. Legrand and Intuis products "with Netatmo" use 
   [2020](https://fccid.io/N3A-THM02/Test-Report/Test-Report-5046454); all [Netatmo filings](https://fccid.io/N3A).
   Schematics and descriptions of operation are not public.
 - Netatmo on its protocol: [help centre](https://helpcenter.netatmo.com/hc/en-us/articles/5603907477266-How-do-the-Relay-and-the-Smart-Thermostat-communicate)
-  (read only as a search result).
+  (read only as a search result);
+  [adding modules](https://helpcenter.netatmo.com/hc/en-us/articles/4403784693522-I-cannot-add-my-modules-to-my-Weather-Station)
+  (likewise).
 - Related products: door sensors: [declaration](http://www.netatmo.com/declaration/dtg),
   [test report](https://fccid.io/N3A-DTG01/Test-Report/Test-Report-2674758),
   [manual](https://fccid.io/N3A-DTG01/User-Manual/User-Manual-2674756),
