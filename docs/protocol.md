@@ -433,6 +433,8 @@ rtl_433 -f 868.95M -s 1024k -R 0 -X 'n=netatmo,m=FSK_PCM,s=10,l=10,r=800,preambl
 | US station in practice | any recording |
 | Outdoor module of 2012 with four cells | any recording |
 | Signals at +115 kHz seen by an rtl_433 user | a recording over a wider band |
+| Door and window sensors: this protocol? Which channel? | recording near a known one while it is opened, at 869.0 and 869.4 MHz |
+| Does the indoor camera poll its sensors like a base station? | recording near a camera that has sensors |
 
 **Shifted copies.** A receiver that accepts any sync word can start a frame some bits too early or too late. The length is then
 wrong and noise follows the real frame, but about one in 65536 passes the CRC. Five "unknown devices" here were such copies of
@@ -444,6 +446,8 @@ Shift the frame by one to seven bits and test the CRC again before looking for a
 | Product | Radio in Europe | |
 | --- | --- | --- |
 | Netatmo door and window sensors DTG01, see below | 868.9-869.1 and 869.7-869.9 MHz, 16 mW, as the thermostat | [P] |
+| Netatmo indoor camera NSC01, which receives those sensors | 868.7-869.2 MHz, 16 mW; older manuals 869.3-869.5 | [P] |
+| Netatmo outdoor camera NOC01 | older manuals 869.3-869.5 MHz, 16 mW; the current declaration only Wi-Fi. Use unknown | [P] |
 | Bubendorff shutters with the iDiamant gateway | 868.95 MHz, 16 mW; perhaps Bubendorff's own protocol | [P] |
 | Velux Active: climate sensor NXS01, departure switch NXD01 | 863-870 MHz, 15 mW, besides io-homecontrol for the windows | [P] |
 | Vaillant vSMART, Saunier Duval and Bulex MiGo | 868 MHz, 10 mW; users call them rebranded Netatmo thermostats | [P] |
@@ -451,12 +455,25 @@ Shift the frame by one to seven bits and test the CRC again before looking for a
 **Door and window sensors** are the closest relatives, but no frame of one is known:
 
 - They send to Netatmo's indoor camera, up to 12 per camera. A teardown found a CC110L in the camera for this. [P]
-- US channels 916.4 and 922.4 MHz, GFSK, with lines 50 kHz apart in the spectrum, so the same 100 kbit/s. [L]
+- **Channel in Europe:** the current declarations of sensor and camera both include 869.0 MHz, the channel of the weather
+  station. But the older camera manuals give 869.4 MHz, and in the US sensors and cameras use 916.4 MHz where the
+  weather station uses 916.0. [P] So they may be 0.4 MHz higher, or were at first. A receiver at 869.0 MHz with a
+  filter of 270 kHz would then miss them: hearing none proves nothing. [L]
+- US channels 916.4 and 922.4 MHz, as both cameras; GFSK, with lines 50 kHz apart in the spectrum, so the same 100 kbit/s. [L]
 - Two AAA cells for up to 2 years. They report opening, movement and vibration. Bluetooth is only for the setup. [P]
 - Netatmo's servers know battery, firmware (58 in one sample) and signal level of a sensor. In that sample it was last seen 22
   hours after its last activity, so it also reports without an event. [P] How often is unknown.
 - Likely signs of one: `7D` and a link level as in other frames, about 2300 to 3200 mV in bytes 7-8, few changing
   bytes, and extra frames when a door moves. [G]
+
+**Other security products use only 2.4 GHz**, so a receiver for this protocol cannot hear them: [P]
+
+| Product | Radio |
+| --- | --- |
+| Smoke alarm NSD01, carbon monoxide alarm NCO01 | Wi-Fi and Bluetooth |
+| Indoor siren NIS01 | Bluetooth |
+| Video doorbell NDB01 | Wi-Fi and Bluetooth |
+| Alarm sensor NAS01 (2022) | Bluetooth and IEEE 802.15.4 |
 
 **Not the same:** wireless M-Bus of utility meters has nearly the same radio settings (868.95 MHz, 100 kbit/s, ±50 kHz),
 but another coding and checksum. Legrand and Intuis products "with Netatmo" use 2.4 GHz.
@@ -492,6 +509,12 @@ but another coding and checksum. Legrand and Intuis products "with Netatmo" use 
   [manual](https://fccid.io/N3A-DTG01/User-Manual/User-Manual-2674756),
   [teardown of the camera](https://www.fictiv.com/teardowns/netatmo-welcome-indoor-security-camera-teardown),
   [server data](https://community.home-assistant.io/t/netatmo-expose-nacamdoortag-as-sensors/544614);
+  indoor camera: [declaration](https://www.netatmo.com/declaration/nsc), [FCC](https://fccid.io/N3A-NSC01),
+  [older manual](https://www.manualslib.de/manual/1121010/Netatmo-Nsc01-Eu.html?page=23);
+  outdoor camera: [declaration](https://www.netatmo.com/declaration/noc), [FCC](https://fccid.io/N3A-NOC01),
+  [older manual](https://www.manualslib.es/manual/201957/Netatmo-Noc01.html?page=53);
+  [smoke alarm](https://www.netatmo.com/declaration/nsd), [carbon monoxide alarm](https://www.netatmo.com/declaration/nco),
+  [siren](https://fccid.io/N3A-NIS01), [doorbell](https://fccid.io/N3A-NDB01), [alarm sensor](https://fccid.io/N3A-NAS01);
   [iDiamant](https://www.manualslib.com/manual/1593174/Bubendorff-Idiamant-With-Netatmo.html?page=10),
   [Velux Active](https://www.veluxsolutions.com/apps/LPI.nsf/0/24A939C1520BBBCD852582B2004C772E/$file/KIX%20300%20Installation%20instruction.pdf),
   [Vaillant](https://github.com/john30/ebusd/discussions/832);
