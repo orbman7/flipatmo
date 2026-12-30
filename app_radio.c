@@ -11,20 +11,23 @@ const Band bands[BAND_COUNT] = {
     {868990000, 0, 0, "EU", "869.0", NULL},
     /* Perhaps door and window sensors: see section 10 of docs/protocol.md.  Never tried with one. */
     {869400000, 0, 8694, "EU 869.4", "869.4", "Door sensors: experimental"},
-    {869800000, 0, 8698, "EU 869.8", "869.8", "Door sensors: experimental"},
+    /* Probably for pairing */
+    {869800000, 0, 8698, "EU 869.8", "869.8", "Pairing: experimental"},
     {0, 3, 0, "EU all", "EU all", "Searching 3 frequencies"},
     /* Never tried with a US station.  The FCC filings give 916.0 MHz for normal operation;
-     * second channels (916.8 to 922.0) are probably for pairing. */
+     * a weather station of 2016 pairs at 916.8 MHz. */
     {916000000, 0, 0, "US", "916.0", "US band: experimental"},
     {916400000, 0, 9164, "US 916.4", "916.4", "Door sensors: experimental"},
+    {916800000, 0, 9168, "US 916.8", "916.8", "Pairing: experimental"},
     {922400000, 0, 9224, "US 922.4", "922.4", "Door sensors: experimental"},
-    {0, 3, 0, "US all", "US all", "Searching 3 frequencies"},
+    {0, 4, 0, "US all", "US all", "Searching 4 frequencies"},
 };
 
 /* A search stays for a whole cycle of a heating system (10.8 s) where those and weather
- * stations send, and shorter on the others, so that a round takes less than IN_REACH_MS. */
+ * stations send, and for one of a weather station (6.4 s) on the others.  Longer, and devices
+ * would seem out of reach in between, see IN_REACH_MS. */
 #define SEARCH_MS     11000
-#define SEARCH_RAW_MS 7000
+#define SEARCH_RAW_MS 6500
 
 #define STREAM_STALL_MS 3000
 

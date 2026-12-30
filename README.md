@@ -149,11 +149,11 @@ on the keyboard for a space. The name of a base station also stands for its home
 - **Temperature**: °C or °F. CSV files always use °C.
 - **Frequency** in MHz: `869.0` (Europe, default) or `916.0` (US). The US one is **experimental
   and has never received a real station**; reports are welcome.
-  `869.4`, `869.8` (Europe), `916.4` and `922.4` (US) are for research: Netatmo's door and window
-  sensors may use them. The app then shows devices as unknown and saves their raw frames, but does
-  not receive your weather station.
-  `EU all` and `US all` search: they go through the three frequencies again and again, 11 seconds
-  on the first and 7 on each other. Your weather station is received too, but with gaps.
+  The others are for research: door and window sensors may use `869.4` (Europe), `916.4` and `922.4`
+  (US), and new modules are probably paired at `869.8` or `916.8`. The app then shows devices as
+  unknown and saves their raw frames, but does not receive your weather station.
+  `EU all` and `US all` search: they go through all frequencies of the region again and again, 11
+  seconds on the first and 6.5 on each other. Your weather station is received too, but with gaps.
 - **Devices**: [what to show and save](#choose-the-devices): `All`, a home or a single device. Left
   and Right only choose, OK sets it. Only devices received so far are offered.
 - **Hide bases**: neither shows nor saves base stations.

@@ -370,7 +370,7 @@ typedef struct {
     const char* name; /* MHz */
     const char* hint; /* while nothing is received; NULL if tested */
 } Band;
-#define BAND_COUNT 8
+#define BAND_COUNT 9
 extern const Band bands[BAND_COUNT];
 
 void radio_start(App* app);
