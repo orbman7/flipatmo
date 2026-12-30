@@ -373,6 +373,7 @@ bool in_reach(const App* app, const Sensor* sensor);
 const Sensor* nearest_sensor(const App* app, SensorFilter filter, uint32_t preferred);
 bool nearest_is_clear(const App* app, const Sensor* nearest);
 bool co2_is_high(const App* app, const Sensor* sensor);
+bool humidity_is_bad(const NetatmoReading* data);
 void update_co2(App* app, Sensor* sensor);
 void update_all_co2(App* app);
 bool is_linked(const NetatmoReading* base, const NetatmoReading* data, uint8_t link);

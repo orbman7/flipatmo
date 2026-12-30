@@ -71,6 +71,12 @@ bool co2_is_high(const App* app, const Sensor* sensor) {
     return sensor->co2_ppm && sensor->co2_ppm >= app->co2_alert;
 }
 
+/* Too dry or too humid for a room: outside of the range usually recommended */
+bool humidity_is_bad(const NetatmoReading* data) {
+    return data->kind == NetatmoKindIndoor && (data->fields & NetatmoFieldHumidity) &&
+           (data->humidity < 30 || data->humidity > 60);
+}
+
 /* Call with app->mutex held. */
 void update_co2(App* app, Sensor* sensor) {
     sensor->co2_ppm = 0;

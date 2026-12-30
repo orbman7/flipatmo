@@ -203,7 +203,17 @@ static void draw_sensor_row(
         *space = '\0';
         value_x += pad ? 2 : (percent ? 5 : 4);
     }
-    if(inverse) {
+    if(inverse && reading_mode == ListReadingValue) {
+        /* Only the humidity, at the end */
+        const uint8_t end = 123 - clock_gap;
+        const uint8_t width = sensor->data.humidity < 10  ? 11 :
+                              sensor->data.humidity < 100 ? 17 :
+                                                            23;
+        canvas_draw_str(canvas, value_x, text_y, value);
+        canvas_set_color(canvas, ColorXOR);
+        canvas_draw_box(canvas, end - width, text_y - 8, width, 9);
+        canvas_set_color(canvas, selected ? ColorWhite : ColorBlack);
+    } else if(inverse) {
         draw_inverse(canvas, value_x, text_y, value, selected ? ColorWhite : ColorBlack);
     } else {
         canvas_draw_str(canvas, value_x, text_y, value);
@@ -370,7 +380,8 @@ void draw_main(Canvas* canvas, void* context) {
                 index == selected,
                 list_reading,
                 app->fahrenheit,
-                list_reading == ListReadingCo2 && co2_is_high(app, sensor),
+                (list_reading == ListReadingCo2 && co2_is_high(app, sensor)) ||
+                    (list_reading == ListReadingValue && humidity_is_bad(&sensor->data)),
                 sensor == nearest,
                 first > 0);
         }

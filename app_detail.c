@@ -53,6 +53,13 @@ static void format_with_unit(char* out, float celsius, bool fahrenheit) {
     snprintf(out, TEMP_SIZE, "%s%c", temp, fahrenheit ? 'F' : 'C');
 }
 
+/* White on black, from x to end in a line of text */
+static void invert(Canvas* canvas, uint8_t x, uint8_t end, uint8_t y) {
+    canvas_set_color(canvas, ColorXOR);
+    canvas_draw_box(canvas, x, y - 9, end - x, 12);
+    canvas_set_color(canvas, ColorBlack);
+}
+
 static void draw_climate(Canvas* canvas, const NetatmoReading* data, bool fahrenheit) {
     char text[TEMP_SIZE] = "--";
     if(data->fields & NetatmoFieldTemp) format_with_unit(text, data->temp_c, fahrenheit);
@@ -60,7 +67,8 @@ static void draw_climate(Canvas* canvas, const NetatmoReading* data, bool fahren
     snprintf(text, sizeof(text), "--");
     if(data->fields & NetatmoFieldHumidity) snprintf(text, sizeof(text), "%u%%", data->humidity);
     canvas_draw_xbm(canvas, 48, LINE_VALUE - 7, 5, 7, small_drop);
-    draw_bold(canvas, 56, LINE_VALUE, text);
+    const uint8_t end = draw_bold(canvas, 56, LINE_VALUE, text);
+    if(humidity_is_bad(data)) invert(canvas, 46, end + 2, LINE_VALUE);
 }
 
 static void draw_co2(Canvas* canvas, const Sensor* sensor, bool high) {
@@ -75,11 +83,7 @@ static void draw_co2(Canvas* canvas, const Sensor* sensor, bool high) {
         text, sizeof(text), "%lu", (unsigned long)(raw ? sensor->data.co2_raw : sensor->co2_ppm));
     x = draw_bold(canvas, x, LINE_MORE, text);
     if(!raw) x = draw_plain(canvas, x + 3, LINE_MORE, "ppm");
-    if(high) { /* white on black */
-        canvas_set_color(canvas, ColorXOR);
-        canvas_draw_box(canvas, 0, LINE_MORE - 9, x + 2, 12);
-        canvas_set_color(canvas, ColorBlack);
-    }
+    if(high) invert(canvas, 0, x + 2, LINE_MORE);
     format_age(furi_get_tick() - sensor->last_co2, text, sizeof(text));
     x = draw_right(canvas, LINE_MORE, text);
     if(!co2_is_recent(sensor)) draw_clock(canvas, x - 8, LINE_MORE - 6);

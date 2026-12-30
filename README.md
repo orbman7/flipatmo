@@ -75,6 +75,7 @@ received by the radio (wireless symbol), and rows saved in the CSV file (`CSV`),
 
 - Signal bars: how well a module hears its base. A cross: the base does not hear the module at all.
 - Wireless symbol: next to a signal in dBm that the Flipper itself receives.
+- White on black: a CO2 level above the alert, or an indoor humidity below 30 % or above 60 %.
 - Small clock: the value is older than 15 minutes (CO2: 20 minutes).
 - Heartbeat line: a short frame has just arrived. Envelope: a long one, such as a reading.
 - Warning sign (*Module status*): module and base missed each other at least once in the last 7

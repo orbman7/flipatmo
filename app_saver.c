@@ -355,15 +355,23 @@ static void draw_co2(Canvas* canvas, const App* app, const Sensor* sensor) {
 /* 7x9 water drop for the humidity; XBM: the leftmost pixel is in the lowest bit */
 static const uint8_t water_drop[] = {0x08, 0x08, 0x1c, 0x1c, 0x3e, 0x7f, 0x7d, 0x3a, 0x1c};
 
-/* Top right corner, from x on */
-static void draw_humidity(Canvas* canvas, uint8_t x, uint8_t percent) {
+/* Top right corner, from x on; white on black if it is bad for a room */
+static void draw_humidity(Canvas* canvas, uint8_t x, const NetatmoReading* data) {
+    const bool bad = humidity_is_bad(data);
+    Digits digits = corner_digits;
+    if(bad) digits.top += 2; /* some black above them */
     char text[8];
-    snprintf(text, sizeof(text), "%u", percent);
-    uint8_t width = MIN(text_width(text, &corner_digits) + 4, 128 - x - 9);
+    snprintf(text, sizeof(text), "%u", data->humidity);
+    const uint8_t width = MIN(text_width(text, &digits) + 4, 128 - x - 9);
     x = 128 - width;
-    canvas_draw_xbm(canvas, x - 9, 6, 7, 9, water_drop);
-    x = draw_number(canvas, x, width, 4, text, corner_digits);
-    draw_tiny(canvas, x, 21, AlignLeft, "%");
+    if(bad) {
+        canvas_draw_box(canvas, x - 11, 0, 128, digits.top + digits.height + 2);
+        canvas_set_color(canvas, ColorWhite);
+    }
+    canvas_draw_xbm(canvas, x - 9, digits.top + 6, 7, 9, water_drop);
+    x = draw_number(canvas, x, width, 4, text, digits);
+    draw_tiny(canvas, x, digits.top + digits.height, AlignLeft, "%");
+    canvas_set_color(canvas, ColorBlack);
 }
 
 static void draw_small_co2(
@@ -404,7 +412,7 @@ static void draw_climate(Canvas* canvas, const Sensor* sensor, bool fahrenheit) 
     const uint8_t left = 82;
     draw_temp(canvas, 0, left, &sensor->data.temp_c, 1, fahrenheit, &rooms_digits);
     if(sensor->data.fields & NetatmoFieldHumidity) {
-        draw_humidity(canvas, left, sensor->data.humidity);
+        draw_humidity(canvas, left, &sensor->data);
     }
     if(sensor->data.kind == NetatmoKindOutdoor) draw_weather(canvas, 94, 38);
     if(sensor->data.kind != NetatmoKindIndoor) return;
