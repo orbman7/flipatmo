@@ -1,14 +1,8 @@
 Unreleased:
 
-- Signal bars show the link between module and base, and a wireless symbol what the Flipper itself receives.
-- Base station: signal bars below each module, `!` if frames get lost, a cross if a module does not answer.
-- Base station: a small battery marks modules with less than 20 %, also on the screensaver.
-- The screensaver of the details depends on the list they were opened from.
-- Indoor humidity below 30 % or above 60 % is highlighted.
-- More frequencies (experimental), to record unknown devices such as door sensors, and pairing.
-- Search: `EU all` and `US all` go through all frequencies of the region.
-- Bottom bar: clearer symbols for received frames and saved rows.
-- ø always stands before the average it belongs to.
+- Warnings on the base station's screens: low battery, lost frames and modules that do not answer.
+- Clearer symbols for signal and averages; unhealthy indoor humidity is highlighted.
+- More frequencies and a search through them (experimental), to record unknown devices.
 
 v2.0:
 
