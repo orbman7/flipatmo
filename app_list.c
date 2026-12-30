@@ -271,7 +271,7 @@ static void draw_status_bar(Canvas* canvas, const App* app, bool more) {
     static const uint8_t waves[] = {0x3e, 0x41, 0x1c, 0x00, 0x08}; /* 7x5 */
     char text[32];
     canvas_draw_line(canvas, 0, 57, 127, 57);
-    draw_tiny(canvas, 2, 64, AlignLeft, bands[app->band].name);
+    draw_tiny(canvas, 2, 64, AlignLeft, bands[app->channel].name);
     canvas_draw_xbm(canvas, 38, 59, 7, 5, waves);
     snprintf(text, sizeof(text), "%lu", (unsigned long)app->frames_total);
     draw_tiny(canvas, 47, 64, AlignLeft, text);

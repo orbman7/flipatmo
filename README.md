@@ -6,6 +6,10 @@ An unofficial **Flipper Zero** app that receives the modules of a **Netatmo** we
 heating system with the Flipper's internal radio, without the internet, an account or extra
 hardware. It only listens and never transmits.
 
+**The goal** is to cover all Netatmo products that use the 868 MHz radio (916 MHz in the US). Next are
+door and window sensors and the indoor camera. Products with only Wi-Fi, Bluetooth or Zigbee cannot
+be received, such as smoke alarms, sirens and doorbells.
+
 <img src="screenshots/ss0.png" width="256" alt="List of the devices">
 <img src="screenshots/ss1.png" width="256" alt="Details of a module">
 <img src="screenshots/ss2.png" width="256" alt="Trends of 24 hours">
@@ -145,9 +149,11 @@ on the keyboard for a space. The name of a base station also stands for its home
 - **Temperature**: °C or °F. CSV files always use °C.
 - **Frequency** in MHz: `869.0` (Europe, default) or `916.0` (US). The US one is **experimental
   and has never received a real station**; reports are welcome.
-  `869.4` (Europe) and `916.4` (US) are for research: Netatmo's door and window sensors may use
-  them. The app then shows devices as unknown and saves their raw frames, but does not receive
-  your weather station.
+  `869.4`, `869.8` (Europe), `916.4` and `922.4` (US) are for research: Netatmo's door and window
+  sensors may use them. The app then shows devices as unknown and saves their raw frames, but does
+  not receive your weather station.
+  `EU all` and `US all` search: they go through the three frequencies again and again, 11 seconds
+  on the first and 7 on each other. Your weather station is received too, but with gaps.
 - **Devices**: [what to show and save](#choose-the-devices): `All`, a home or a single device. Left
   and Right only choose, OK sets it. Only devices received so far are offered.
 - **Hide bases**: neither shows nor saves base stations.
@@ -205,9 +211,9 @@ everything:
   Since the last row, it did not hear module 02 in 12 of 94 polls (`M>B`, module to base), and
   module 02 had not heard the base in 3 of 80 frames (`B>M`). `value` and `data` are other
   content of the polls, mostly of unknown meaning.
-- **At 869.4 and 916.4 MHz**: a row for each frame that differs from the last one of that device,
-  and at least one every 5 minutes. The last column has the frequency, the sync word and the whole
-  frame.
+- **At the research frequencies**, such as 869.4 MHz: a row for each frame that differs from the
+  last one of that device, and at least one every 5 minutes. The last column has the frequency, the
+  sync word and the whole frame.
 
 ### Trends and history
 

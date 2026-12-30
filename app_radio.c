@@ -8,14 +8,23 @@
 const Band bands[BAND_COUNT] = {
     /* Measured on a real station.  Often given as 868.95 MHz, but the EU declarations of the
      * heating devices list 868.9 to 869.1 MHz, so it is probably 869.0. */
-    {868990000, 0, "EU", "869.0", NULL},
+    {868990000, 0, 0, "EU", "869.0", NULL},
     /* Perhaps door and window sensors: see section 10 of docs/protocol.md.  Never tried with one. */
-    {869400000, 8694, "EU 869.4", "869.4", "Door sensors: experimental"},
+    {869400000, 0, 8694, "EU 869.4", "869.4", "Door sensors: experimental"},
+    {869800000, 0, 8698, "EU 869.8", "869.8", "Door sensors: experimental"},
+    {0, 3, 0, "EU all", "EU all", "Searching 3 frequencies"},
     /* Never tried with a US station.  The FCC filings give 916.0 MHz for normal operation;
      * second channels (916.8 to 922.0) are probably for pairing. */
-    {916000000, 0, "US", "916.0", "US band: experimental"},
-    {916400000, 9164, "US 916.4", "916.4", "Door sensors: experimental"},
+    {916000000, 0, 0, "US", "916.0", "US band: experimental"},
+    {916400000, 0, 9164, "US 916.4", "916.4", "Door sensors: experimental"},
+    {922400000, 0, 9224, "US 922.4", "922.4", "Door sensors: experimental"},
+    {0, 3, 0, "US all", "US all", "Searching 3 frequencies"},
 };
+
+/* A search stays for a whole cycle of a heating system (10.8 s) where those and weather
+ * stations send, and shorter on the others, so that a round takes less than IN_REACH_MS. */
+#define SEARCH_MS     11000
+#define SEARCH_RAW_MS 7000
 
 #define STREAM_STALL_MS 3000
 
@@ -127,11 +136,19 @@ static void radio_restart_rx(App* app) {
     furi_hal_subghz_rx();
 }
 
-static void radio_configure(App* app) {
+/* The next frequency of a search, otherwise the chosen one */
+static uint8_t next_channel(uint8_t band, uint8_t channel) {
+    if(!bands[band].search) return band;
+    const uint8_t first = band - bands[band].search;
+    return channel >= first && channel + 1 < band ? channel + 1 : first;
+}
+
+static void radio_configure(App* app, uint8_t channel) {
+    app->channel = channel;
     /* Resets the chip first, so any previous state (even sleep) is fine. */
     furi_hal_subghz_load_custom_preset(netatmo_radio_preset);
-    const uint32_t frequency = bands[app->band].hz;
-    app->stream.band = bands[app->band].raw_band;
+    const uint32_t frequency = bands[channel].hz;
+    app->stream.band = bands[channel].raw_band;
     furi_hal_subghz_set_frequency_and_path(frequency);
     FURI_LOG_I(TAG, "tuned to %lu Hz", (unsigned long)frequency);
     radio_restart_rx(app);
@@ -157,13 +174,17 @@ static void on_frame(const NetatmoReading* reading, void* context) {
 static int32_t rx_thread_callback(void* context) {
     App* app = context;
     uint32_t last_data = furi_get_tick();
+    uint32_t tuned = last_data;
 
     while(app->rx_running) {
         uint32_t now = furi_get_tick();
-        if(app->retune) {
-            app->retune = false;
-            radio_configure(app);
-            last_data = now;
+        const bool retune = app->retune;
+        if(retune) app->retune = false; /* before the band is read: it may change again */
+        const uint8_t band = app->band;
+        const uint32_t stay = bands[app->channel].raw_band ? SEARCH_RAW_MS : SEARCH_MS;
+        if(retune || (bands[band].search && now - tuned >= stay)) {
+            radio_configure(app, next_channel(band, retune ? band : app->channel));
+            last_data = tuned = now;
         }
 
         uint8_t data[63];
@@ -202,7 +223,8 @@ static int32_t rx_thread_callback(void* context) {
 void radio_start(App* app) {
     bool supported = true;
     for(uint8_t i = 0; i < BAND_COUNT; ++i)
-        supported = supported && furi_hal_subghz_is_frequency_valid(bands[i].hz);
+        supported = supported &&
+                    (bands[i].search || furi_hal_subghz_is_frequency_valid(bands[i].hz));
     if(!supported) {
         FURI_LOG_E(TAG, "Frequency not supported by this firmware");
         app->radio_ok = false;
@@ -211,7 +233,7 @@ void radio_start(App* app) {
 
     for(int i = 0; i < RSSI_HISTORY; ++i)
         app->rssi_history[i] = -200;
-    radio_configure(app);
+    radio_configure(app, next_channel(app->band, app->band));
     app->radio_ok = true;
 
     app->rx_running = true;

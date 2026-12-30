@@ -241,7 +241,8 @@ typedef struct {
     uint32_t data_checked; /* date when that was done last */
     uint8_t data_days; /* the question is about data older than this, or DATA_ALL */
 
-    volatile uint8_t band; /* in bands[] */
+    volatile uint8_t band; /* chosen by the user, in bands[] */
+    volatile uint8_t channel; /* tuned to now: another one than band while searching */
     volatile bool retune; /* tells the receiver thread that the frequency changed */
     volatile uint16_t co2_alert; /* ppm, highlighted from this level on */
     bool co2_beep;
@@ -359,15 +360,17 @@ void csv_append(App* app, RxFrame* frame);
 
 /* --- app_radio.c --- */
 
-/* Frequencies to choose from */
+/* Frequencies to choose from.  A search has no frequency of its own: it goes through those
+ * right before it. */
 typedef struct {
     uint32_t hz;
+    uint8_t search; /* how many; 0 = not a search */
     uint16_t raw_band; /* see NetatmoStream.band */
     const char* id; /* in the config file */
     const char* name; /* MHz */
     const char* hint; /* while nothing is received; NULL if tested */
 } Band;
-#define BAND_COUNT 4
+#define BAND_COUNT 8
 extern const Band bands[BAND_COUNT];
 
 void radio_start(App* app);

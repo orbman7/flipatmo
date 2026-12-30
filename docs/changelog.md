@@ -5,7 +5,8 @@ Unreleased:
 - Base station: a small battery marks modules with less than 20 %, also on the screensaver.
 - The screensaver of the details depends on the list they were opened from.
 - Indoor humidity below 30 % or above 60 % is highlighted.
-- Frequencies 869.4 and 916.4 MHz (experimental), to record unknown devices such as door sensors.
+- Frequencies 869.4, 869.8, 916.4 and 922.4 MHz (experimental), to record unknown devices such as door sensors.
+- Search: `EU all` and `US all` go through three frequencies.
 - Bottom bar: clearer symbols for received frames and saved rows.
 - ø always stands before the average it belongs to.
 
