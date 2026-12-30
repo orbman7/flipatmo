@@ -381,6 +381,9 @@ void note_answers(App* app, const NetatmoReading* base);
 bool base_hears_known(const Sensor* sensor);
 uint8_t missed_percent(const Sensor* sensor);
 bool module_missed_polls(const Sensor* sensor);
+#define LINK_OFF     254 /* the base does not hear the module at all */
+#define LINK_UNKNOWN 255
+uint8_t link_state(const Sensor* sensor);
 bool apply_frame(App* app, const RxFrame* frame);
 void co2_alarm(App* app, uint32_t id);
 void correct_kind(App* app, NetatmoReading* reading);
@@ -452,7 +455,8 @@ void draw_bar(Canvas* canvas, const char* title, const char* text, bool old);
 void draw_options(Canvas* canvas, const char* const* options, uint8_t count, uint8_t selected);
 void draw_clock(Canvas* canvas, uint8_t x, uint8_t y);
 void draw_battery(Canvas* canvas, uint8_t x, uint8_t y, uint8_t level);
-void draw_link(Canvas* canvas, uint8_t x, uint8_t y, uint8_t level);
+void draw_link(Canvas* canvas, uint8_t x, uint8_t y, uint8_t state, bool large);
+void draw_wireless(Canvas* canvas, uint8_t x, uint8_t y);
 void draw_direction(Canvas* canvas, uint8_t x, uint8_t text_y, bool to_base);
 void draw_kind(Canvas* canvas, uint8_t x, uint8_t y, NetatmoKind kind, bool large);
 void draw_system(Canvas* canvas, uint8_t x, uint8_t y, NetatmoSystem system, bool large);
@@ -469,7 +473,8 @@ bool main_input_callback(InputEvent* event, void* context);
 /* What a base station polls, by the place in its polls */
 typedef struct {
     NetatmoKind kinds[NETATMO_LINKS_MAX];
-    uint8_t heard[NETATMO_LINKS_MAX]; /* share of the answers, 255 = not known */
+    uint8_t links[NETATMO_LINKS_MAX]; /* see link_state() */
+    bool lossy[NETATMO_LINKS_MAX]; /* some frames were missed, in any direction */
 } BaseModules;
 void find_modules(const App* app, const NetatmoReading* base, BaseModules* modules);
 void draw_modules(

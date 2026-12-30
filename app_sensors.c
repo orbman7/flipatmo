@@ -224,6 +224,13 @@ bool module_missed_polls(const Sensor* sensor) {
     return sensor->data.link_db <= NETATMO_NO_SIGNAL || netatmo_missed_percent(&sensor->polls);
 }
 
+/* How well a module hears its base, 0 to NETATMO_LINK_FULL, or one of the two above */
+uint8_t link_state(const Sensor* sensor) {
+    if(base_hears_known(sensor) && missed_percent(sensor) == 100) return LINK_OFF;
+    if(!(sensor->data.fields & NetatmoFieldLink)) return LINK_UNKNOWN;
+    return netatmo_link_level(sensor->data.link_db);
+}
+
 /* Tell weather stations from heating systems.  Modules are the best proof, then what the
  * base itself sends, and how often.  The caller holds the mutex. */
 static void update_system(App* app, Sensor* changed) {

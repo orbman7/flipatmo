@@ -1,3 +1,10 @@
+Unreleased:
+
+- Signal bars show the link between module and base, and a wireless symbol what the Flipper itself receives.
+- Base station: signal bars below each module, `!` if frames get lost, a cross if a module does not answer.
+- Bottom bar: clearer symbols for received frames and saved rows.
+- ø always stands before the average it belongs to.
+
 v2.0:
 
 - New name: Flipatmo. Delete the old `netatmo_weather.fap`; readings and settings are taken over.

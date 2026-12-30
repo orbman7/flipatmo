@@ -103,9 +103,8 @@ static void draw_module_state(Canvas* canvas, const Sensor* sensor, uint8_t text
         if(to_module) draw_direction(canvas, 76, text_y, false);
         if(to_base) draw_direction(canvas, 83, text_y, true);
     }
-    if(data->fields & NetatmoFieldLink) {
-        draw_link(canvas, 92, text_y - 7, netatmo_link_level(data->link_db));
-    }
+    const uint8_t link = link_state(sensor);
+    if(link != LINK_UNKNOWN) draw_link(canvas, 92, text_y - 7, link, false);
 }
 
 /* The longer, the nearer: from -100 dBm, hardly received, to -30 dBm.  Right next to a
@@ -255,29 +254,23 @@ static void draw_scrollbar(Canvas* canvas, uint8_t first, uint8_t count) {
     canvas_draw_line(canvas, 127, y, 127, y + length - 1);
 }
 
-/* Number after a 5x5 icon.  Returns where the next one starts. */
-static uint8_t draw_count(Canvas* canvas, uint8_t x, const uint8_t* icon, uint32_t number) {
-    char text[12];
-    snprintf(text, sizeof(text), "%lu", (unsigned long)number);
-    canvas_draw_xbm(canvas, x, 59, 5, 5, icon);
-    draw_tiny(canvas, x + 7, 64, AlignLeft, text);
-    return x + 7 + strlen(text) * 4 + 5;
-}
-
-/* The bottom of all list screens: frequency, received frames, saved rows, and rows that
- * could not be saved yet.  The caller holds the mutex. */
+/* The bottom of all list screens: frequency, frames received by the radio, rows saved in the
+ * CSV file, and after a plus those still to be saved if that takes long.  The caller holds
+ * the mutex. */
 static void draw_status_bar(Canvas* canvas, const App* app, bool more) {
-    static const uint8_t received[] = {0x04, 0x04, 0x15, 0x0e, 0x04}; /* arrow down */
-    static const uint8_t saved[] = {0x0f, 0x11, 0x1f, 0x11, 0x1f}; /* SD card */
-    static const uint8_t not_saved[] = {0x04, 0x04, 0x04, 0x00, 0x04}; /* ! */
+    static const uint8_t waves[] = {0x3e, 0x41, 0x1c, 0x00, 0x08}; /* 7x5 */
+    char text[32];
     canvas_draw_line(canvas, 0, 57, 127, 57);
     draw_tiny(canvas, 2, 64, AlignLeft, app->region_us ? "916 MHz" : "869 MHz");
-    /* Fixed places while the numbers fit: up to six and five digits */
-    uint8_t x = draw_count(canvas, 42, received, app->frames_total);
-    x = draw_count(canvas, MAX(x, 84), saved, app->csv_rows);
+    canvas_draw_xbm(canvas, 38, 59, 7, 5, waves);
+    snprintf(text, sizeof(text), "%lu", (unsigned long)app->frames_total);
+    draw_tiny(canvas, 47, 64, AlignLeft, text);
+    snprintf(text, sizeof(text), "CSV %lu", (unsigned long)app->csv_rows);
     if(app->csv_waiting_count && furi_get_tick() - app->csv_waiting[0].tick > CSV_LATE_MS) {
-        draw_count(canvas, x, not_saved, app->csv_waiting_count);
+        const size_t length = strlen(text);
+        snprintf(text + length, sizeof(text) - length, "+%u", (unsigned)app->csv_waiting_count);
     }
+    draw_tiny(canvas, 77, 64, AlignLeft, text);
     /* There are more rows below. */
     for(uint8_t i = 0; more && i < 3; ++i)
         canvas_draw_line(canvas, 118 - i, 62 - i, 118 + i, 62 - i);
@@ -337,6 +330,7 @@ void draw_main(Canvas* canvas, void* context) {
         snprintf(status, sizeof(status), "dBm");
     }
     draw_bar(canvas, title, status, false);
+    if(finding) draw_wireless(canvas, 101, 0);
 
     uint8_t first = 0; /* row */
     if(count == 0) {
@@ -346,7 +340,8 @@ void draw_main(Canvas* canvas, void* context) {
             canvas_set_font(canvas, FontSecondary);
             char rssi_line[16];
             snprintf(rssi_line, sizeof(rssi_line), "%ld dBm", (long)app->last_rssi_dbm);
-            canvas_draw_str_aligned(canvas, 64, 35, AlignCenter, AlignBottom, rssi_line);
+            canvas_draw_str_aligned(canvas, 71, 35, AlignCenter, AlignBottom, rssi_line);
+            draw_wireless(canvas, 57 - canvas_string_width(canvas, rssi_line) / 2, 28);
             canvas_draw_str_aligned(
                 canvas,
                 64,

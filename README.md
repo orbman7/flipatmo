@@ -69,9 +69,12 @@ while it is open.
 
 Each base station is followed by its modules. The letter before an ID is the type: `O` outdoor,
 `I` indoor, `W` wind, `R` rain gauge, `B` base, `V` valve, `T` thermostat, `M` module without a reading yet, `?`
-unknown. The bar at the bottom shows the frequency, how many frames were received (arrow), how many
-rows were saved (SD card) and, only if there are any, how many could not be saved yet (`!`). Other
-signs:
+unknown. The bar at the bottom shows the frequency and two counts since the start of the app: valid frames
+received by the radio (wireless symbol), and rows saved in the CSV file (`CSV`), such as `318+2` if
+2 more could not be saved yet. Other signs:
+
+- Signal bars: how well a module hears its base. A cross: the base does not hear the module at all.
+- Wireless symbol: next to a signal in dBm that the Flipper itself receives.
 
 - Small clock: the value is older than 15 minutes (CO2: 20 minutes).
 - Heartbeat line: a short frame has just arrived. Envelope: a long one, such as a reading.
@@ -83,17 +86,18 @@ signs:
 A base station polls its modules every 6.4 seconds, and each one answers. Both report what they
 missed:
 
-- **Arrow down**, base to module: how well the module hears its base, on the detail page in dB.
-- **Arrow up**, module to base: how many of the module's last answers the base heard, in %.
+- **Base to module**: the signal bars show how strong the base's signal is at the module, on the
+  detail page also in dB. Where frames that the module missed are counted, an arrow down marks them.
+- **Module to base** (arrow up): how many of the module's last answers the base heard, in %.
 
 The detail page of a base station shows its modules as icons: sun = outdoor, house = indoor,
 radiator = valve, thermometer = thermostat, cloud with rain = rain gauge, wind = wind gauge, `?` =
-not received yet. Below each one is the share of its answers that the base heard; `yes` or `no` is
-only the last one. With more than ten modules, `!` marks those with missed answers. The icon after
-the sync word at the bottom is the kind of system: cloud = weather, flame = heating.
+not received by the Flipper. Below each one are its signal bars, with `!` if frames get lost in
+either direction, or a cross if it does not answer. The icon after the sync word at the bottom is
+the kind of system: cloud = weather, flame = heating.
 
-The signal in dBm, next to the dish on the detail page, is something else: how well **the
-Flipper** hears the device.
+The signal in dBm, next to the wireless symbol, is something else: how well **the Flipper** hears the
+device.
 
 ### Heating systems
 
@@ -176,10 +180,10 @@ screen:
   its detail page, and the lowest battery and arrow-down value among them.
 - **Details**: all values of that device, however far away.
 
-A crosshair at the top left means that the values are those of the nearest device. ø marks an
-average of several modules, and a flame the demand for heat of the valves. A CO2 level above the
-alert takes turns with the other values, white on black. Old values are not shown; without any
-recent one, the screensaver ends.
+A crosshair at the top left means that the values are those of the nearest device. ø before a
+number marks an average of several modules, and a flame the demand for heat of the valves. A CO2
+level above the alert takes turns with the other values, white on black. Old values are not shown;
+without any recent one, the screensaver ends.
 
 ### Saved readings
 

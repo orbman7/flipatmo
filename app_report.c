@@ -144,16 +144,19 @@ static void draw_report_summary(Canvas* canvas, const NetatmoReportModule* modul
         canvas_draw_str(canvas, 2, 63, line);
         if(!module->strongest) return;
         netatmo_time_pretty(module->strongest_time, false, time, sizeof(time));
-        snprintf(line, sizeof(line), "Best %d dBm", module->strongest);
-        canvas_draw_str(canvas, 2, 53, line);
+        snprintf(line, sizeof(line), "%d dBm", module->strongest);
+        draw_wireless(canvas, 2, 46);
+        canvas_draw_str(canvas, 29, 53, line);
         canvas_draw_str_aligned(canvas, 126, 53, AlignRight, AlignBottom, time);
+        draw_tiny(canvas, 15, 53, AlignLeft, "max");
         return;
     }
     if(!module->strongest) return;
     canvas_draw_str(canvas, 2, 53, "Strongest signal (closest):");
     netatmo_time_pretty(module->strongest_time, false, time, sizeof(time));
     snprintf(line, sizeof(line), "%d dBm,  %s", module->strongest, time);
-    canvas_draw_str(canvas, 2, 63, line);
+    draw_wireless(canvas, 2, 56);
+    canvas_draw_str(canvas, 16, 63, line);
 }
 
 static void draw_report_share(

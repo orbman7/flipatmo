@@ -209,7 +209,17 @@ static const Digits status_digits = {.top = 35, .height = 18, .width = 11, .line
 /* Beside those, for a less important number */
 static const Digits small_digits = {.top = 46, .height = 17, .width = 10, .line = 3, .gap = 3};
 
+/* Symbol for an average, 5x5: a circle with a stroke.  Not for a single value. */
+static const uint8_t small_average[] = {0x1e, 0x19, 0x15, 0x13, 0x0f};
+/* The same in a number, before the digits.  If there is another icon, it goes above that. */
+#define AVERAGE '~'
+
+static uint8_t average_size(const Digits* digits) {
+    return digits->line < 5 ? 5 : 7;
+}
+
 static uint8_t char_width(char c, const Digits* digits) {
+    if(c == AVERAGE) return average_size(digits);
     if(c == '.' || c == '1') return digits->line;
     if(c == '-') return digits->width / 2 + 1;
     return digits->width;
@@ -222,7 +232,7 @@ static uint8_t text_width(const char* text, const Digits* digits) {
     return width;
 }
 
-/* A digit of seven segments; also '-' and '.' */
+/* A digit of seven segments; also '-', '.' and AVERAGE */
 static void draw_char(Canvas* canvas, uint8_t x, char c, const Digits* digits) {
     /* Bits: top, upper right, lower right, bottom, lower left, upper left, middle */
     static const uint8_t segments[] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f};
@@ -235,6 +245,13 @@ static void draw_char(Canvas* canvas, uint8_t x, char c, const Digits* digits) {
     const uint8_t bottom = top + digits->height - line;
     const uint8_t upper = middle + line - top;
     const uint8_t lower = bottom + line - middle;
+    if(c == AVERAGE) { /* a circle with a stroke */
+        static const uint8_t normal[] = {0x40, 0x3c, 0x32, 0x2a, 0x26, 0x1e, 0x01};
+        const uint8_t size = average_size(digits);
+        canvas_draw_xbm(
+            canvas, x, top + digits->height - size, size, size, size == 5 ? small_average : normal);
+        return;
+    }
     if(c == '.') {
         canvas_draw_rbox(canvas, x, bottom, line, line, radius);
         return;
@@ -278,9 +295,11 @@ static void draw_small(Canvas* canvas, uint8_t x, uint8_t y, Align align, const 
     canvas_draw_str_aligned(canvas, x, y, align, AlignBottom, text);
 }
 
-/* Symbol for an average, a circle with a stroke: 7x7 and 5x5.  Not for a single value. */
-static const uint8_t average_symbol[] = {0x40, 0x3c, 0x32, 0x2a, 0x26, 0x1e, 0x01};
-static const uint8_t small_average[] = {0x1e, 0x19, 0x15, 0x13, 0x0f};
+/* A temperature, as an average of more than one value with the symbol before it */
+static void format_average(char* out, size_t size, float celsius, uint8_t count, bool fahrenheit) {
+    if(count > 1) *out++ = AVERAGE;
+    format_temp(out, count > 1 ? size - 1 : size, celsius, fahrenheit);
+}
 
 /* NULL = not known; count = number of values in it */
 static void draw_temp(
@@ -292,8 +311,8 @@ static void draw_temp(
     bool fahrenheit,
     const Digits* digits) {
     char text[12] = "--";
-    if(celsius) format_temp(text, sizeof(text), *celsius, fahrenheit);
-    if(text[0] == '-' && celsius) { /* a minus sign fits below the crosshair */
+    if(celsius) format_average(text, sizeof(text), *celsius, count, fahrenheit);
+    if((text[0] == '-' || text[0] == AVERAGE) && celsius) { /* fit below the crosshair */
         space += x;
         x = 0;
     }
@@ -301,9 +320,6 @@ static void draw_temp(
     canvas_draw_circle(canvas, x + 2, digits->top + 2, 2);
     canvas_set_font(canvas, FontPrimary);
     canvas_draw_str(canvas, x, digits->top + 17, fahrenheit ? "F" : "C");
-    if(count > 1) {
-        canvas_draw_xbm(canvas, x, digits->top + digits->height - 7, 7, 7, average_symbol);
-    }
 }
 
 /* White on black for a high level */
@@ -341,11 +357,12 @@ static void draw_humidity(Canvas* canvas, uint8_t x, uint8_t percent) {
     draw_tiny(canvas, x, 21, AlignLeft, "%");
 }
 
-/* 0 = not known */
-static void
-    draw_small_co2(Canvas* canvas, uint8_t x, uint8_t space, uint16_t ppm, const Digits* digits) {
-    char text[8] = "--";
-    if(ppm) snprintf(text, sizeof(text), "%u", ppm);
+static void draw_small_co2(
+    Canvas* canvas,
+    uint8_t x,
+    uint8_t space,
+    const char* text,
+    const Digits* digits) {
     x = draw_number(canvas, x, space, 12, text, *digits);
     draw_tiny(canvas, x, digits->top + 7, AlignLeft, "CO2");
     draw_tiny(canvas, x, 63, AlignLeft, "ppm");
@@ -467,10 +484,11 @@ static void draw_heating(
     snprintf(text, sizeof(text), "%u", values->demand);
     const uint8_t width = text_width(text, &lower_digits) + 5;
     uint8_t x = (128 - 15 - width) / 2;
-    draw_flame(canvas, x, 46);
+    const bool several = values->valves > 1;
+    if(several) canvas_draw_xbm(canvas, x + 3, lower_digits.top, 5, 5, small_average);
+    draw_flame(canvas, x, several ? 49 : 46);
     x = draw_number(canvas, x + 15, width, 5, text, lower_digits);
     draw_tiny(canvas, x, 49, AlignLeft, "%");
-    if(values->valves > 1) canvas_draw_xbm(canvas, x, 58, 5, 5, small_average);
 }
 
 /* Average outdoor temperature beside the list of modules, and below them the averages of the
@@ -494,14 +512,10 @@ static bool
     space = 128;
     if(values.co2_ppm) {
         /* No more than it needs, which leaves the temperature the rest */
-        snprintf(text, sizeof(text), "%u", values.co2_ppm);
+        snprintf(text, sizeof(text), "%s%u", values.levels > 1 ? "~" : "", values.co2_ppm);
         uint8_t co2_width = text_width(text, &small_digits) + 12;
         space -= co2_width;
-        if(values.levels > 1) {
-            space -= 7;
-            canvas_draw_xbm(canvas, space, 58, 5, 5, small_average);
-        }
-        draw_small_co2(canvas, 128 - co2_width, co2_width, values.co2_ppm, &small_digits);
+        draw_small_co2(canvas, 128 - co2_width, co2_width, text, &small_digits);
         space -= 2;
     }
     format_temp(text, sizeof(text), values.indoor_c, app->fahrenheit);
@@ -509,9 +523,11 @@ static bool
     uint8_t x = (space - 11 - width) / 2;
     /* At the bottom: in the middle it could be taken for a minus sign. */
     canvas_draw_xbm(canvas, x, 53, 9, 10, house);
+    if(values.indoor > 1) {
+        canvas_draw_xbm(canvas, x + 2, lower_digits.top + 2, 5, 5, small_average);
+    }
     x = draw_number(canvas, x + 11, width, 5, text, lower_digits);
     canvas_draw_circle(canvas, x + 1, lower_digits.top + 1, 1);
-    if(values.indoor > 1) canvas_draw_xbm(canvas, x, 58, 5, 5, small_average);
     return true;
 }
 
@@ -586,9 +602,11 @@ static void draw_module(Canvas* canvas, const App* app, const Sensor* sensor) {
         draw_tiny(canvas, x, unit_y, AlignLeft, "V");
     }
 
+    const uint8_t state = link_state(sensor);
     bool known = (data->fields & NetatmoFieldLink) && data->link_db > NETATMO_NO_SIGNAL;
     uint8_t link = known ? netatmo_link_level(data->link_db) : 0;
-    for(uint8_t i = 0; i < NETATMO_LINK_FULL; ++i) {
+    if(state == LINK_OFF) draw_link(canvas, 87, 15, state, true);
+    for(uint8_t i = 0; state != LINK_OFF && i < NETATMO_LINK_FULL; ++i) {
         uint8_t height = 7 + i * 7;
         uint8_t x = 78 + i * 14;
         if(i < link) {

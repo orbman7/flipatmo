@@ -149,23 +149,52 @@ void draw_battery(Canvas* canvas, uint8_t x, uint8_t y, uint8_t level) {
     }
 }
 
-/* 11x7 wireless symbol: a dot and two arcs.  Missing ones are only dotted. */
-void draw_link(Canvas* canvas, uint8_t x, uint8_t y, uint8_t level) {
-    static const uint16_t parts[NETATMO_LINK_FULL][7] = {
-        {0, 0, 0, 0, 0x070, 0x070, 0x020},
-        {0, 0, 0x0F8, 0x104, 0, 0, 0},
-        {0x1FC, 0x202, 0x401, 0, 0, 0, 0},
-    };
-    for(uint8_t part = 0; part < NETATMO_LINK_FULL; ++part) {
-        for(uint8_t row = 0; row < 7; ++row) {
-            for(uint8_t col = 0; col < 11; ++col) {
-                if(!(parts[part][row] & (1u << col))) continue;
-                if(part < level || (row % 2 == 0 && col % 2 == part % 2)) {
-                    canvas_draw_dot(canvas, x + col, y + row);
-                }
+/* An XBM twice as large */
+static void draw_double(
+    Canvas* canvas,
+    uint8_t x,
+    uint8_t y,
+    uint8_t width,
+    uint8_t height,
+    const uint8_t* icon) {
+    const uint8_t row_size = (width + 7) / 8;
+    for(uint8_t row = 0; row < height; ++row) {
+        for(uint8_t col = 0; col < width; ++col) {
+            if(!(icon[row * row_size + col / 8] & (1u << col % 8))) continue;
+            canvas_draw_box(canvas, x + col * 2, y + row * 2, 2, 2);
+        }
+    }
+}
+
+/* Link between a module and its base: bars like those of a phone, or a cross;
+ * 11x7, or twice as large.  state: see link_state() */
+void draw_link(Canvas* canvas, uint8_t x, uint8_t y, uint8_t state, bool large) {
+    static const uint8_t off[] = {
+        0x8c, 0x01, 0xdc, 0x01, 0xf8, 0x00, 0x70, 0x00, 0xf8, 0x00, 0xdc, 0x01, 0x8c, 0x01};
+    const uint8_t scale = large ? 2 : 1;
+    if(state == LINK_OFF && large) {
+        draw_double(canvas, x, y, 11, 7, off);
+    } else if(state == LINK_OFF) {
+        canvas_draw_xbm(canvas, x, y, 11, 7, off);
+    } else {
+        for(uint8_t bar = 0; bar < NETATMO_LINK_FULL; ++bar) {
+            const uint8_t height = (3 + bar * 2) * scale;
+            const uint8_t bar_x = x + bar * 4 * scale;
+            const uint8_t bar_y = y + 7 * scale - height;
+            if(bar < state) {
+                canvas_draw_box(canvas, bar_x, bar_y, 3 * scale, height);
+            } else {
+                canvas_draw_frame(canvas, bar_x, bar_y, 3 * scale, height);
             }
         }
     }
+}
+
+/* 11x7 wireless symbol: what the Flipper itself receives */
+void draw_wireless(Canvas* canvas, uint8_t x, uint8_t y) {
+    static const uint8_t waves[] = {
+        0xfc, 0x01, 0x02, 0x02, 0xf9, 0x04, 0x04, 0x01, 0x70, 0x00, 0x70, 0x00, 0x20, 0x00};
+    canvas_draw_xbm(canvas, x, y, 11, 7, waves);
 }
 
 /* Seen from a module: down is what it receives from its base, up what it sends to it. */
@@ -313,23 +342,6 @@ static const uint8_t unknown_icon[] = {
     0x00,
     0x18,
     0x00};
-/* An XBM twice as large */
-static void draw_double(
-    Canvas* canvas,
-    uint8_t x,
-    uint8_t y,
-    uint8_t width,
-    uint8_t height,
-    const uint8_t* icon) {
-    const uint8_t row_size = (width + 7) / 8;
-    for(uint8_t row = 0; row < height; ++row) {
-        for(uint8_t col = 0; col < width; ++col) {
-            if(!(icon[row * row_size + col / 8] & (1u << col % 8))) continue;
-            canvas_draw_box(canvas, x + col * 2, y + row * 2, 2, 2);
-        }
-    }
-}
-
 /* The type of a module: 9x9, or twice as large */
 void draw_kind(Canvas* canvas, uint8_t x, uint8_t y, NetatmoKind kind, bool large) {
     static const uint8_t* const icons[NETATMO_KIND_COUNT] = {

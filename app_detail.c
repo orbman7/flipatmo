@@ -2,7 +2,6 @@
 #include "app.h"
 
 /* 8x8: listens to the device */
-static const uint8_t dish[] = {0x61, 0x61, 0x13, 0x07, 0x0f, 0x7e, 0x3c, 0x1e};
 /* 5x7 */
 static const uint8_t small_drop[] = {0x04, 0x04, 0x0e, 0x0a, 0x11, 0x11, 0x0e};
 
@@ -18,8 +17,6 @@ static void draw_raw(Canvas* canvas, const NetatmoReading* data) {
         canvas_draw_str(canvas, 2, 19 + row * 10, line);
     }
 }
-
-#define HEARD_UNKNOWN 255
 
 /* The detail page has one height of text: bold for the main values, plain for all others.
  * Both return where the text ends. */
@@ -130,24 +127,25 @@ static void draw_valve(Canvas* canvas, const NetatmoReading* data, bool fahrenhe
 }
 
 /* Base to module: how well the module hears its base */
-static void draw_link_db(Canvas* canvas, uint8_t y, int8_t link_db) {
+static void draw_link_db(Canvas* canvas, uint8_t y, const Sensor* sensor) {
+    const int8_t link_db = sensor->data.link_db;
     char text[12] = "none";
     if(link_db > NETATMO_NO_SIGNAL) snprintf(text, sizeof(text), "%d dB", link_db);
-    draw_direction(canvas, 2, y, false);
-    draw_plain(canvas, 10, y, text);
+    draw_link(canvas, 2, y - 7, link_state(sensor), false);
+    draw_plain(canvas, 16, y, text);
 }
 
 /* Like the top line of a phone: how well module and base hear each other, and the battery */
 static void draw_status(Canvas* canvas, const Sensor* sensor) {
     const NetatmoReading* data = &sensor->data;
     char text[12] = "--";
-    if(data->fields & NetatmoFieldLink) draw_link_db(canvas, LINE_STATUS, data->link_db);
+    if(data->fields & NetatmoFieldLink) draw_link_db(canvas, LINE_STATUS, sensor);
     /* Module to base: the share of answers it heard */
-    draw_direction(canvas, 48, LINE_STATUS, true);
+    draw_direction(canvas, 53, LINE_STATUS, true);
     if(base_hears_known(sensor)) {
         snprintf(text, sizeof(text), "%u%%", 100 - missed_percent(sensor));
     }
-    draw_plain(canvas, 56, LINE_STATUS, text);
+    draw_plain(canvas, 61, LINE_STATUS, text);
     if(!(data->fields & NetatmoFieldBattery)) return;
     bool known = netatmo_kind_info(data->kind)->percent_known;
     if(known) {
@@ -164,64 +162,63 @@ static void draw_status(Canvas* canvas, const Sensor* sensor) {
 void find_modules(const App* app, const NetatmoReading* base, BaseModules* modules) {
     for(uint8_t link = 0; link < base->link_count; ++link) {
         const Sensor* module = linked_sensor(app, base, link);
+        const bool missed = base->links[link].value == NETATMO_POLL_MISSED;
         modules->kinds[link] = module ? module->data.kind : NetatmoKindModule;
-        modules->heard[link] = HEARD_UNKNOWN;
-        if(module && base_hears_known(module)) {
-            modules->heard[link] = 100 - missed_percent(module);
+        if(module && is_recent(module->last_seen)) {
+            modules->links[link] = link_state(module);
+            modules->lossy[link] = missed_percent(module) || module_missed_polls(module);
+        } else {
+            /* The Flipper does not receive it: only the last poll tells something. */
+            modules->links[link] = missed ? LINK_OFF : LINK_UNKNOWN;
+            modules->lossy[link] = false;
         }
     }
 }
 
-/* Their types, and how many of their answers the base heard, in the space from y = 14 to 53;
- * large if there is room */
+/* Their types, and below them the links to the base, with an exclamation mark if frames get
+ * lost, in the space from y = 14 to 53; large if there is room */
 void draw_modules(
     Canvas* canvas,
     const NetatmoReading* base,
     const BaseModules* modules,
     bool large) {
     const uint8_t count = base->link_count;
-    const bool shares = count <= 10; /* else there is only room for a mark */
-    const uint8_t columns = shares ? 5 : 8;
-    const uint8_t width = !shares ? 16 : count <= 4 ? 32 : 25;
+    const bool narrow = count > 10;
+    const uint8_t columns = narrow ? 10 : 5;
+    const uint8_t width = narrow ? 12 : count <= 4 ? 32 : 25;
     const uint8_t left = (128 - MIN(count, columns) * width) / 2;
-    large = large && count <= columns;
+    large = large && count <= 4;
     const uint8_t size = large ? 18 : 9;
+    const uint8_t link_width = large ? 22 : 11;
     const uint8_t top = large ? 17 : count <= columns ? 21 : 15;
-    canvas_set_font(canvas, large && count <= 4 ? FontPrimary : FontSecondary);
+    canvas_set_font(canvas, FontSecondary);
     for(uint8_t i = 0; i < count; ++i) {
-        const uint8_t value = base->links[i].value;
-        const uint8_t heard = modules->heard[i];
         const uint8_t x = left + i % columns * width;
-        const uint8_t y = top + i / columns * (shares ? 20 : 13);
-        if(!shares) {
-            draw_kind(canvas, x, y, modules->kinds[i], false);
-            bool missed = value == NETATMO_POLL_MISSED || (heard != HEARD_UNKNOWN && heard < 100);
-            if(missed) canvas_draw_str(canvas, x + 11, y + 8, "!");
-            continue;
-        }
+        const uint8_t y = top + i / columns * 20;
+        const uint8_t link_x = x + (width - link_width) / 2;
+        const uint8_t link_y = y + size + 2;
         draw_kind(canvas, x + (width - size) / 2, y, modules->kinds[i], large);
-        char text[8];
-        if(heard != HEARD_UNKNOWN) {
-            snprintf(text, sizeof(text), "%u%%", heard);
-        } else if(value == NETATMO_POLL_HEARD || value == NETATMO_POLL_MISSED) {
-            /* The Flipper does not receive the module: only the last poll */
-            snprintf(text, sizeof(text), value == NETATMO_POLL_HEARD ? "yes" : "no");
-        } else {
-            snprintf(text, sizeof(text), "%02X", value); /* unknown meaning */
-        }
-        canvas_draw_str_aligned(
-            canvas, x + width / 2, y + size + (large ? 11 : 9), AlignCenter, AlignBottom, text);
+        if(modules->links[i] == LINK_UNKNOWN) continue;
+        draw_link(canvas, link_x, link_y, modules->links[i], large);
+        if(!modules->lossy[i] || modules->links[i] == LINK_OFF) continue;
+        /* At the right of the link, or in the narrow layout of the type */
+        const uint8_t mark_x = narrow ? x + 11 : link_x + link_width + 2;
+        const uint8_t mark_y = narrow ? y + 1 : link_y;
+        const uint8_t mark_width = narrow ? 1 : 2;
+        const uint8_t scale = large ? 2 : 1;
+        canvas_draw_box(canvas, mark_x, mark_y, mark_width, 4 * scale);
+        canvas_draw_box(canvas, mark_x, mark_y + 5 * scale, mark_width, 2 * scale);
     }
 }
 
-/* The Flipper's signal, the dish, and the number of frames; at the left the offset of a
+/* The Flipper's signal and the number of frames; at the left the offset of a
  * clock or else the sync word, then the firmware, or the system of a base */
 static void draw_bottom(Canvas* canvas, const Sensor* sensor) {
     const NetatmoReading* data = &sensor->data;
     char text[24];
     snprintf(text, sizeof(text), "#%lu", (unsigned long)sensor->frames);
-    uint8_t right = draw_right(canvas, LINE_BOTTOM, text) - 12;
-    canvas_draw_xbm(canvas, right, LINE_BOTTOM - 8, 8, 8, dish);
+    uint8_t right = draw_right(canvas, LINE_BOTTOM, text) - 15;
+    draw_wireless(canvas, right, LINE_BOTTOM - 7);
     snprintf(text, sizeof(text), "%d dBm", sensor->rssi);
     right -= canvas_string_width(canvas, text) + 3;
     canvas_draw_str(canvas, right, LINE_BOTTOM, text);
@@ -309,7 +306,7 @@ void draw_detail(Canvas* canvas, void* context) {
         canvas_set_font(canvas, FontKeyboard);
         draw_raw(canvas, data);
         canvas_set_font(canvas, FontSecondary);
-        if(data->fields & NetatmoFieldLink) draw_link_db(canvas, 50, data->link_db);
+        if(data->fields & NetatmoFieldLink) draw_link_db(canvas, 50, &sensor);
         break;
     default:
         draw_plain(canvas, 2, LINE_VALUE, "Waiting for a full");
