@@ -2,6 +2,8 @@ Unreleased:
 
 - Signal bars show the link between module and base, and a wireless symbol what the Flipper itself receives.
 - Base station: signal bars below each module, `!` if frames get lost, a cross if a module does not answer.
+- Base station: a small battery marks modules with less than 20 %, also on the screensaver.
+- The screensaver of the details depends on the list they were opened from.
 - Bottom bar: clearer symbols for received frames and saved rows.
 - ø always stands before the average it belongs to.
 

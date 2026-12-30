@@ -455,6 +455,7 @@ void draw_bar(Canvas* canvas, const char* title, const char* text, bool old);
 void draw_options(Canvas* canvas, const char* const* options, uint8_t count, uint8_t selected);
 void draw_clock(Canvas* canvas, uint8_t x, uint8_t y);
 void draw_battery(Canvas* canvas, uint8_t x, uint8_t y, uint8_t level);
+void draw_low_battery(Canvas* canvas, uint8_t x, uint8_t y, bool large);
 void draw_link(Canvas* canvas, uint8_t x, uint8_t y, uint8_t state, bool large);
 void draw_wireless(Canvas* canvas, uint8_t x, uint8_t y);
 void draw_direction(Canvas* canvas, uint8_t x, uint8_t text_y, bool to_base);
@@ -475,13 +476,14 @@ typedef struct {
     NetatmoKind kinds[NETATMO_LINKS_MAX];
     uint8_t links[NETATMO_LINKS_MAX]; /* see link_state() */
     bool lossy[NETATMO_LINKS_MAX]; /* some frames were missed, in any direction */
+    bool low[NETATMO_LINKS_MAX]; /* low battery */
 } BaseModules;
 void find_modules(const App* app, const NetatmoReading* base, BaseModules* modules);
 void draw_modules(
     Canvas* canvas,
     const NetatmoReading* base,
     const BaseModules* modules,
-    bool large);
+    bool saver);
 void draw_detail(Canvas* canvas, void* context);
 bool detail_input_callback(InputEvent* event, void* context);
 

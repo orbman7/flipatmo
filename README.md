@@ -75,7 +75,6 @@ received by the radio (wireless symbol), and rows saved in the CSV file (`CSV`),
 
 - Signal bars: how well a module hears its base. A cross: the base does not hear the module at all.
 - Wireless symbol: next to a signal in dBm that the Flipper itself receives.
-
 - Small clock: the value is older than 15 minutes (CO2: 20 minutes).
 - Heartbeat line: a short frame has just arrived. Envelope: a long one, such as a reading.
 - Warning sign (*Module status*): module and base missed each other at least once in the last 7
@@ -93,7 +92,8 @@ missed:
 The detail page of a base station shows its modules as icons: sun = outdoor, house = indoor,
 radiator = valve, thermometer = thermostat, cloud with rain = rain gauge, wind = wind gauge, `?` =
 not received by the Flipper. Below each one are its signal bars, with `!` if frames get lost in
-either direction, or a cross if it does not answer. The icon after the sync word at the bottom is
+either direction, or a cross if it does not answer. A small battery marks a module with less than
+20 % (not known for valves and thermostats). The icon after the sync word at the bottom is
 the kind of system: cloud = weather, flame = heating.
 
 The signal in dBm, next to the wireless symbol, is something else: how well **the Flipper** hears the
@@ -176,9 +176,11 @@ screen:
 - **Locate module**: all values of the nearest device; for a base station, the averages of its
   modules and their number by type, and for a thermostat its target temperature. It does not start
   while two devices are about equally near.
-- **Module status**: battery and link of the nearest module; for a base station, its modules as on
-  its detail page, and the lowest battery and arrow-down value among them.
-- **Details**: all values of that device, however far away.
+- **Module status**: battery and link of the nearest module; for a base station, its modules with
+  the same signs as on its detail page.
+- **Details**: the same as the list you opened them from, but always for that device, however far
+  away: its temperature, CO2 level (for a base station, the highest of its modules), all values, or
+  battery and link. A device without such a value shows all it has.
 
 A crosshair at the top left means that the values are those of the nearest device. ø before a
 number marks an average of several modules, and a flame the demand for heat of the valves. A CO2

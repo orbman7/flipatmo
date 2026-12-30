@@ -166,6 +166,16 @@ static void draw_double(
     }
 }
 
+/* An upright, nearly empty battery, 5x9, or twice as large */
+void draw_low_battery(Canvas* canvas, uint8_t x, uint8_t y, bool large) {
+    static const uint8_t icon[] = {0x0e, 0x1f, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1f, 0x1f};
+    if(large) {
+        draw_double(canvas, x, y, 5, 9, icon);
+    } else {
+        canvas_draw_xbm(canvas, x, y, 5, 9, icon);
+    }
+}
+
 /* Link between a module and its base: bars like those of a phone, or a cross;
  * 11x7, or twice as large.  state: see link_state() */
 void draw_link(Canvas* canvas, uint8_t x, uint8_t y, uint8_t state, bool large) {

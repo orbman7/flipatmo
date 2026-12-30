@@ -10,9 +10,56 @@
 
 /* --- What to show ------------------------------------------------------- */
 
-/* The detail page has the same screensaver as the list screen to locate a module. */
+/* Whether a device is a module of this base station; without one, all devices pass. */
+static bool belongs_to(const NetatmoReading* base, const NetatmoReading* data) {
+    if(!base) return true;
+    for(uint8_t i = 0; i < base->link_count; ++i) {
+        if(is_linked(base, data, i)) return true;
+    }
+    return false;
+}
+
+/* CO2 level in ppm, 0 if the module is not calibrated or the value is old */
+static uint16_t recent_co2(const Sensor* sensor) {
+    return co2_is_recent(sensor) ? sensor->co2_ppm : 0;
+}
+
+/* The module with the highest level, NULL if no level is known.  With a base station, only
+ * its modules count.  The caller holds the mutex. */
+static const Sensor* highest_co2(const App* app, const NetatmoReading* base) {
+    const Sensor* highest = NULL;
+    for(uint8_t i = 0; i < app->sensor_count; ++i) {
+        const Sensor* sensor = app->sensors[i];
+        if(!belongs_to(base, &sensor->data)) continue;
+        if(recent_co2(sensor) > (highest ? highest->co2_ppm : 0)) highest = sensor;
+    }
+    return highest;
+}
+
+/* The device of the open detail page, NULL if there is none.  The caller holds the mutex. */
+static const Sensor* detail_sensor(const App* app) {
+    if(!app->detail_shown || app->selected >= app->sensor_count) return NULL;
+    return app->sensors[app->selected];
+}
+
+/* The detail page has the same screensaver as the list it was opened from, but only for its
+ * device.  If that has no such value, it is the one with all values, as of the list to locate
+ * a module.  The caller holds the mutex. */
 static ListReading saver_screen(const App* app) {
-    return app->detail_shown ? ListReadingSignal : app->list_reading;
+    if(!app->detail_shown) return app->list_reading;
+    const Sensor* sensor = detail_sensor(app);
+    if(!sensor) return ListReadingSignal;
+    const bool base = sensor->data.kind == NetatmoKindBase;
+    const bool recent = is_recent(base ? sensor->last_seen : sensor->last_reading);
+    bool known = false;
+    if(app->list_reading == ListReadingValue) {
+        known = recent && (sensor->data.fields & NetatmoFieldTemp);
+    } else if(app->list_reading == ListReadingCo2) {
+        known = base ? highest_co2(app, &sensor->data) != NULL : recent_co2(sensor) != 0;
+    } else if(app->list_reading == ListReadingModule) {
+        known = recent && (base || (sensor->data.fields & NetatmoFieldBattery));
+    }
+    return known ? app->list_reading : ListReadingSignal;
 }
 
 /* Whether a device has something recent to show on the screens for a single one */
@@ -41,35 +88,10 @@ static const Sensor* nearest(App* app) {
  * is nothing recent.  The caller holds the mutex. */
 static const Sensor* shown_sensor(App* app) {
     if(!app->detail_shown) return nearest(app);
-    if(app->selected >= app->sensor_count) return NULL;
-    const Sensor* sensor = app->sensors[app->selected];
-    return can_show(app, sensor) ? sensor : NULL;
-}
-
-/* Whether a device is a module of this base station; without one, all devices pass. */
-static bool belongs_to(const NetatmoReading* base, const NetatmoReading* data) {
-    if(!base) return true;
-    for(uint8_t i = 0; i < base->link_count; ++i) {
-        if(is_linked(base, data, i)) return true;
-    }
-    return false;
-}
-
-/* CO2 level in ppm, 0 if the module is not calibrated or the value is old */
-static uint16_t recent_co2(const Sensor* sensor) {
-    return co2_is_recent(sensor) ? sensor->co2_ppm : 0;
-}
-
-/* The module with the highest level, NULL if no level is known.  With a base station, only
- * its modules count.  The caller holds the mutex. */
-static const Sensor* highest_co2(const App* app, const NetatmoReading* base) {
-    const Sensor* highest = NULL;
-    for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        const Sensor* sensor = app->sensors[i];
-        if(!belongs_to(base, &sensor->data)) continue;
-        if(recent_co2(sensor) > (highest ? highest->co2_ppm : 0)) highest = sensor;
-    }
-    return highest;
+    const Sensor* sensor = detail_sensor(app);
+    /* For the other screens saver_screen() has checked it. */
+    bool known = sensor && (saver_screen(app) != ListReadingSignal || can_show(app, sensor));
+    return known ? sensor : NULL;
 }
 
 /* How many modules of each type a base station polls.  One not received yet counts as
@@ -167,19 +189,6 @@ static Status module_status(const Sensor* sensor) {
     }
     if(base_hears_known(sensor)) status.to_base = 100 - missed_percent(sensor);
     return status;
-}
-
-/* The lowest value of each kind among the modules of a base station.  The caller holds the
- * mutex. */
-static Status lowest_status(const App* app, const NetatmoReading* base) {
-    Status lowest = {NOT_KNOWN, NOT_KNOWN, NOT_KNOWN};
-    for(uint8_t i = 0; i < app->sensor_count; ++i) {
-        if(!belongs_to(base, &app->sensors[i]->data)) continue;
-        const Status status = module_status(app->sensors[i]);
-        lowest.battery = MIN(lowest.battery, status.battery);
-        lowest.to_module = MIN(lowest.to_module, status.to_module);
-    }
-    return lowest;
 }
 
 /* --- Large digits ------------------------------------------------------- */
@@ -541,33 +550,15 @@ static void draw_name(Canvas* canvas, uint8_t x, const App* app, uint32_t id) {
 /* 7x9: a base station runs on mains */
 static const uint8_t plug[] = {0x22, 0x22, 0x7f, 0x7f, 0x3e, 0x1c, 0x08, 0x08, 0x08};
 
-/* The modules and how well the base hears them, then the lowest battery and how well the
- * modules hear the base at least */
+/* The modules, with their links and warnings */
 static void draw_base_state(Canvas* canvas, const App* app, const Sensor* sensor) {
     const NetatmoReading* base = &sensor->data;
     BaseModules modules;
-    char text[8];
     canvas_draw_xbm(canvas, 121, 0, 7, 9, plug);
     draw_name(canvas, 78, app, base->id); /* between the symbols */
     draw_system(canvas, 11, 0, sensor->system, true);
     find_modules(app, base, &modules);
     draw_modules(canvas, base, &modules, true);
-
-    const Status lowest = lowest_status(app, base);
-    if(lowest.battery == NOT_KNOWN && lowest.to_module == NOT_KNOWN) return;
-    draw_small(canvas, 2, 63, AlignLeft, "lowest");
-    uint8_t x = 40;
-    if(lowest.battery != NOT_KNOWN) {
-        draw_battery(canvas, x, 56, MIN(lowest.battery / 20, NETATMO_BATTERY_FULL));
-        snprintf(text, sizeof(text), "%u%%", lowest.battery);
-        draw_small(canvas, x + 17, 63, AlignLeft, text);
-        x += 54;
-    }
-    if(lowest.to_module != NOT_KNOWN) {
-        snprintf(text, sizeof(text), "%u%%", lowest.to_module);
-        draw_direction(canvas, x, 63, false);
-        draw_small(canvas, x + 8, 63, AlignLeft, text);
-    }
 }
 
 /* Battery with four bars, and the link to the base station with three.  Below them the
@@ -659,8 +650,9 @@ static void saver_draw(Canvas* canvas, void* context) {
     furi_mutex_acquire(app->mutex, FuriWaitForever);
     const ListReading screen = saver_screen(app);
     /* Without a device, saver_update() is about to hide the screensaver. */
-    const Sensor* sensor =
-        screen == ListReadingSignal || screen == ListReadingModule ? shown_sensor(app) : NULL;
+    const bool single = app->detail_shown || screen == ListReadingSignal ||
+                        screen == ListReadingModule;
+    const Sensor* sensor = single ? shown_sensor(app) : NULL;
     const NetatmoReading* base = sensor && sensor->data.kind == NetatmoKindBase ? &sensor->data :
                                                                                   NULL;
     const Sensor* highest = NULL;
@@ -668,13 +660,16 @@ static void saver_draw(Canvas* canvas, void* context) {
         /* No alert of another module here */
         if(sensor && recent_co2(sensor)) highest = sensor;
     } else {
-        highest = highest_co2(app, screen == ListReadingSignal ? base : NULL);
+        const bool only_its_own = app->detail_shown || screen == ListReadingSignal;
+        highest = highest_co2(app, only_its_own ? base : NULL);
     }
     bool high = highest && co2_is_high(app, highest);
     const uint8_t left = app->detail_shown ? 0 : 11; /* room for the crosshair */
     bool alert = high && furi_get_tick() / SAVER_ALERT_MS % 2;
     if(screen == ListReadingCo2 || alert) {
         if(highest) draw_co2(canvas, app, highest);
+    } else if(screen == ListReadingValue && sensor) {
+        draw_temp(canvas, 0, 128, &sensor->data.temp_c, 1, app->fahrenheit, &full_digits);
     } else if(screen == ListReadingValue) {
         const Averages values = averages(app, NULL);
         const float* temp = values.outdoor ? &values.outdoor_c :
@@ -728,15 +723,15 @@ void saver_update(App* app) {
     uint32_t last = app->last_input; /* first: it can change meanwhile */
     uint32_t idle = furi_get_tick() - last;
     uint32_t after = furi_ms_to_ticks(saver_seconds[app->saver_index] * 1000);
-    const ListReading screen = saver_screen(app);
     bool show = (app->list_shown || app->detail_shown) && after && idle >= after;
     furi_mutex_acquire(app->mutex, FuriWaitForever);
+    const ListReading screen = saver_screen(app);
     if(!show) {
         app->saver_id = 0; /* the next time it starts with the nearest device */
         app->saver_usual_id = 0;
-    } else if(screen == ListReadingCo2) {
+    } else if(screen == ListReadingCo2 && !app->detail_shown) {
         show = highest_co2(app, NULL) != NULL;
-    } else if(screen == ListReadingValue) {
+    } else if(screen == ListReadingValue && !app->detail_shown) {
         const Averages values = averages(app, NULL);
         show = values.outdoor || values.indoor;
     } else {

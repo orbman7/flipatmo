@@ -164,6 +164,10 @@ void find_modules(const App* app, const NetatmoReading* base, BaseModules* modul
         const Sensor* module = linked_sensor(app, base, link);
         const bool missed = base->links[link].value == NETATMO_POLL_MISSED;
         modules->kinds[link] = module ? module->data.kind : NetatmoKindModule;
+        /* Also from an old reading: it may be why the module is silent. */
+        modules->low[link] = module && (module->data.fields & NetatmoFieldBattery) &&
+                             netatmo_kind_info(module->data.kind)->percent_known &&
+                             netatmo_battery_level(&module->data) == 0;
         if(module && is_recent(module->last_seen)) {
             modules->links[link] = link_state(module);
             modules->lossy[link] = missed_percent(module) || module_missed_polls(module);
@@ -175,37 +179,45 @@ void find_modules(const App* app, const NetatmoReading* base, BaseModules* modul
     }
 }
 
-/* Their types, and below them the links to the base, with an exclamation mark if frames get
- * lost, in the space from y = 14 to 53; large if there is room */
+/* Their types, beside them low batteries, and below them the links to the base, with an
+ * exclamation mark if frames get lost.  The screensaver has more room: with up to four modules
+ * they are twice as large. */
 void draw_modules(
     Canvas* canvas,
     const NetatmoReading* base,
     const BaseModules* modules,
-    bool large) {
+    bool saver) {
     const uint8_t count = base->link_count;
     const bool narrow = count > 10;
+    const bool large = saver && count <= 4;
+    const uint8_t scale = large ? 2 : 1;
     const uint8_t columns = narrow ? 10 : 5;
     const uint8_t width = narrow ? 12 : count <= 4 ? 32 : 25;
     const uint8_t left = (128 - MIN(count, columns) * width) / 2;
-    large = large && count <= 4;
-    const uint8_t size = large ? 18 : 9;
-    const uint8_t link_width = large ? 22 : 11;
-    const uint8_t top = large ? 17 : count <= columns ? 21 : 15;
-    canvas_set_font(canvas, FontSecondary);
+    const uint8_t size = 9 * scale;
+    const uint8_t link_width = 11 * scale;
+    const uint8_t height = large ? 34 : count <= columns ? 18 : 38;
+    const uint8_t top = (saver ? 39 : 32) - height / 2;
     for(uint8_t i = 0; i < count; ++i) {
         const uint8_t x = left + i % columns * width;
         const uint8_t y = top + i / columns * 20;
         const uint8_t link_x = x + (width - link_width) / 2;
         const uint8_t link_y = y + size + 2;
-        draw_kind(canvas, x + (width - size) / 2, y, modules->kinds[i], large);
-        if(modules->links[i] == LINK_UNKNOWN) continue;
-        draw_link(canvas, link_x, link_y, modules->links[i], large);
+        const bool low = modules->low[i];
+        const bool beside = low && !narrow;
+        const uint8_t type_x = x + (width - size - (beside ? 2 + 5 * scale : 0)) / 2;
+        draw_kind(canvas, type_x, y, modules->kinds[i], large);
+        if(beside) draw_low_battery(canvas, type_x + size + 2, y, large);
+        if(low && narrow && modules->links[i] != LINK_OFF) {
+            draw_low_battery(canvas, x + 3, link_y - 1, false); /* no room for both */
+        } else if(modules->links[i] != LINK_UNKNOWN) {
+            draw_link(canvas, link_x, link_y, modules->links[i], large);
+        }
         if(!modules->lossy[i] || modules->links[i] == LINK_OFF) continue;
         /* At the right of the link, or in the narrow layout of the type */
         const uint8_t mark_x = narrow ? x + 11 : link_x + link_width + 2;
         const uint8_t mark_y = narrow ? y + 1 : link_y;
         const uint8_t mark_width = narrow ? 1 : 2;
-        const uint8_t scale = large ? 2 : 1;
         canvas_draw_box(canvas, mark_x, mark_y, mark_width, 4 * scale);
         canvas_draw_box(canvas, mark_x, mark_y + 5 * scale, mark_width, 2 * scale);
     }
