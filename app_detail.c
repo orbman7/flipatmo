@@ -303,7 +303,7 @@ void draw_detail(Canvas* canvas, void* context) {
         draw_wind(canvas, &sensor);
         break;
     case NetatmoKindRain:
-        snprintf(line, sizeof(line), "Count %u (tips?)", data->rain_count);
+        snprintf(line, sizeof(line), "Count %u", data->rain_count);
         draw_plain(canvas, 2, LINE_VALUE, line);
         draw_plain(canvas, 2, LINE_MORE, "Rain ? mm");
         break;

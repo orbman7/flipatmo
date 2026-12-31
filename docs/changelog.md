@@ -4,6 +4,7 @@ Unreleased:
 - Clearer symbols for signal and averages; unhealthy indoor humidity is highlighted.
 - More frequencies and a search through them (experimental), to record unknown devices.
 - Thermostats (experimental): room temperature and demand for heat, and the right target.
+- Wind gauges: the whole frame is saved, to find out how gusts are sent.
 
 v2.0:
 

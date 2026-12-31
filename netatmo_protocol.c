@@ -675,6 +675,8 @@ bool netatmo_csv_row(
     if(reading->kind == NetatmoKindRain) {
         text = snprintf(raw, sizeof(raw), "count %u data ", reading->rain_count);
     }
+    /* TODO: remove when it is known how gusts are sent; the frames are only saved for that. */
+    if(reading->kind == NetatmoKindWind) text = snprintf(raw, sizeof(raw), "data ");
     char band[16] = "";
     if(reading->band) {
         snprintf(band, sizeof(band), "%u.%u MHz", reading->band / 10, reading->band % 10);

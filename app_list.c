@@ -56,7 +56,7 @@ static void
         } else if(data->kind == NetatmoKindBase) {
             snprintf(out, size, "%u module%s", data->link_count, data->link_count == 1 ? "" : "s");
         } else if(data->kind == NetatmoKindRain) {
-            snprintf(out, size, "%u tips?", data->rain_count);
+            snprintf(out, size, "count %u", data->rain_count);
         } else if(data->kind == NetatmoKindOther) {
             snprintf(out, size, "%u bytes", data->raw[0]);
         } else {

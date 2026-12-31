@@ -32,7 +32,7 @@ as part of this project and is still a work in progress.
 | Outdoor module | temperature, humidity, battery |
 | Additional indoor module | temperature, humidity, CO2 (after a [calibration](#co2-calibration)), battery |
 | Wind gauge | speed, direction, highest speed received, battery |
-| Rain gauge (experimental) | a count, probably of bucket tips, but **not yet mm of rain**; battery |
+| Rain gauge (experimental) | a count of unknown meaning, **not yet mm of rain**; battery |
 | Base station | its modules, and how well it hears them, but **not its own readings** |
 | Radiator valve (experimental) | room and target temperature, demand for heat, opening, battery |
 | Thermostat (experimental) | room and target temperature, demand for heat, battery |
@@ -205,6 +205,7 @@ everything:
 
 - **Valves, thermostats and rain gauges**: changes only, but at least one row every 5 minutes. The
   last column has target, opening, demand or count, and the whole frame.
+- **Wind gauges**: every reading, with the whole frame, as it is not known yet how gusts are sent.
 - **Base stations**: a row every 10 minutes, or sooner after missed polls, with a last column
   such as `02 03 cycle 6.409s M>B 02:12 of 94 B>M 02:3/80 03:0/85`. Its modules are 02 and 03,
   the last two digits of their IDs. It polls every 6.409 seconds (heating systems: about 10.76).

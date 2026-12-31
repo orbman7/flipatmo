@@ -773,7 +773,10 @@ int main(void) {
     assert(!strcmp(row, "t,015A9102,Outdoor,-5.3,88,,,,,3415,-83,-90,\n"));
     assert(netatmo_decode_frame(wind, sizeof(wind), &r));
     assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, sizeof(row)));
-    assert(!strcmp(row, "t,015A9103,Wind,,,,,3.2,236,6166,-65,-90,\n"));
+    static const char wind_row[] =
+        "t,015A9103,Wind,,,,,3.2,236,6166,-65,-90,data 31015A910300BF1618";
+    assert(!strncmp(row, wind_row, strlen(wind_row)));
+    assert(strlen(row) == strlen(wind_row) - 18 + 2 * sizeof(wind) + 1);
     assert(!netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, 20));
     assert(netatmo_decode_frame(base, sizeof(base), &r));
     assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -61, row, sizeof(row)));

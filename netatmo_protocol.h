@@ -119,7 +119,7 @@ typedef struct {
     uint32_t co2_raw;
     float wind_kmh;
     uint16_t wind_dir_deg; /* direction the wind comes from */
-    uint16_t rain_count; /* of a rain gauge: runs on, probably tips of its bucket */
+    uint16_t rain_count; /* of a rain gauge: meaning unknown, 0 after a dry time */
     uint16_t battery_mv;
     uint8_t firmware;
     NetatmoValve valve;
