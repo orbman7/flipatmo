@@ -261,7 +261,7 @@ static void draw_trend_link(
     canvas_set_color(canvas, ColorBlack);
 }
 
-/* Average demand for heat of the valves; at the right the latest value and the average */
+/* Average demand for heat of the modules; at the right the latest value and the average */
 static void
     draw_trend_heat(Canvas* canvas, const NetatmoTrend* trend, uint8_t top, uint8_t height) {
     uint8_t average = 0;

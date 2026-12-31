@@ -28,7 +28,7 @@ typedef struct {
     int32_t value[NetatmoMetricCount];
     uint32_t co2_raw; /* 0 = none */
     int16_t rssi; /* dBm at the Flipper, 0 = unknown */
-    uint8_t demand; /* of a valve for heat, %, or NETATMO_DEMAND_UNKNOWN */
+    uint8_t demand; /* for heat, %, or NETATMO_DEMAND_UNKNOWN */
     uint32_t clock; /* time in the frame of a heating module, 0 = none */
     uint32_t cycle_ms; /* base station: time between its polls, 0 = unknown */
     const char* links; /* base station: last column of the parsed line, or NULL */
@@ -163,7 +163,7 @@ typedef struct {
     uint8_t total[NETATMO_TREND_COLUMNS];
 } NetatmoTrendLink;
 
-/* Average demand for heat of all valves of a base.  A valve keeps its last value until its next
+/* Average demand for heat of all modules of a heating base.  A module keeps its last value until its next
  * row, for up to 15 minutes.  Worked out on the way, in order of time. */
 typedef struct {
     uint8_t columns[NETATMO_TREND_COLUMNS]; /* %, or NETATMO_DEMAND_UNKNOWN */

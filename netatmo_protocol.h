@@ -46,7 +46,7 @@ typedef enum {
     NetatmoKindWind, /* NAModule2: ultrasonic anemometer */
     NetatmoKindBase, /* NAMain: polling request from the base station */
     NetatmoKindValve, /* NRV: radiator valve, experimental */
-    NetatmoKindThermostat, /* NATherm1, probably; only its target and battery are known */
+    NetatmoKindThermostat, /* NATherm1, probably; experimental */
     NetatmoKindRain, /* NAModule3: rain gauge; the meaning of its count is not sure */
     NetatmoKindOther, /* valid CRC, undocumented payload */
     NETATMO_KIND_COUNT,
@@ -85,12 +85,13 @@ typedef enum {
 /* Frames with one of these have the main values of a module, unlike its status frames. */
 #define NETATMO_FIELDS_READING (NetatmoFieldBattery | NetatmoFieldValve)
 
-/* What a radiator valve sends besides the temperature of its room.  Worked out from
- * frames received by chance, so nothing of it is confirmed. */
+/* What a radiator valve sends besides the temperature of its room; a thermostat only target,
+ * demand and number.  Worked out from frames received by chance, so nothing of it is
+ * confirmed. */
 typedef struct {
     int16_t target; /* 0.1 degrees C */
     int16_t at_valve; /* temperature there, 0.1 degrees C */
-    uint16_t number; /* from the base, meaning unknown; a thermostat has it, too */
+    uint16_t number; /* from the base, meaning unknown */
     uint8_t state; /* meaning unknown */
     uint8_t demand; /* of heat, % */
     uint8_t open; /* %, only in every third frame */

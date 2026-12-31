@@ -279,15 +279,28 @@ static void test_heating(void) {
     assert(netatmo_decode_frame(frame, heating_frame(frame, battery, sizeof(battery)), &r));
     assert(r.kind == NetatmoKindOther);
 
-    static const uint8_t thermostat[] = {0x0e, 16, 0, 130,  0,    18, 130, 0, 21,   0,
-                                         20,   0,  0, 0,    0,    22, 81,  0, 0x22, 8,
-                                         2,    80, 2, 0x3a, 0x10, 27, 0,   0};
+    static uint8_t thermostat[] = {0x0e, 16, 0,  130, 0,    18, 130, 0,  21, 0,    20,   0,  0, 0,
+                                   0,    22, 81, 0,   0x22, 8,  2,   80, 2,  0x3a, 0x10, 27, 0, 0};
     assert(netatmo_decode_frame(frame, heating_frame(frame, thermostat, sizeof(thermostat)), &r));
     assert(r.kind == NetatmoKindThermostat && r.battery_mv == 4154 && r.valve.number == 81);
-    assert(r.valve.target == 130);
-    assert(!(r.fields & NetatmoFieldTemp));
+    assert(r.valve.target == 130 && r.valve.demand == 0);
+    assert((r.fields & NetatmoFieldTemp) && fabsf(r.temp_c - 13.0f) < 0.001f);
     assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, sizeof(row)));
-    assert(strstr(row, ",Thermostat,,,,,,,4154,-80,-90,target 13.0 number 81 data 2E0112"));
+    assert(strstr(
+        row, ",Thermostat,13.0,,,,,,4154,-80,-90,target 13.0 demand 0 number 81 data 2E0112"));
+    /* Colder than its target, so it asks for heat */
+    thermostat[3] = 124;
+    thermostat[9] = 100;
+    assert(netatmo_decode_frame(frame, heating_frame(frame, thermostat, sizeof(thermostat)), &r));
+    assert(r.valve.target == 130 && r.valve.demand == 100 && fabsf(r.temp_c - 12.4f) < 0.001f);
+    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, sizeof(row)));
+    assert(
+        strstr(row, ",Thermostat,12.4,,,,,,4154,-80,-90,target 13.0 demand 100 number 81 data"));
+    thermostat[9] = 101;
+    assert(netatmo_decode_frame(frame, heating_frame(frame, thermostat, sizeof(thermostat)), &r));
+    assert(r.kind == NetatmoKindOther);
+    thermostat[9] = 100;
+    assert(netatmo_decode_frame(frame, heating_frame(frame, thermostat, sizeof(thermostat)), &r));
     rows = (NetatmoPollRows){0};
     for(uint32_t i = 0; i < 20; ++i) /* once a minute */
         assert(netatmo_heating_row_due(&rows, &r, 60000 * i) == (i < 5 || i % 5 == 4));

@@ -67,8 +67,7 @@ static bool can_show(const App* app, const Sensor* sensor) {
     if(sensor->data.kind == NetatmoKindBase) return is_recent(sensor->last_seen);
     if(!is_recent(sensor->last_reading)) return false;
     if(saver_screen(app) == ListReadingModule) return sensor->data.fields & NetatmoFieldBattery;
-    return (sensor->data.fields & (NetatmoFieldTemp | NetatmoFieldWind)) ||
-           sensor->data.kind == NetatmoKindThermostat;
+    return sensor->data.fields & (NetatmoFieldTemp | NetatmoFieldWind);
 }
 
 /* The nearest device to show, NULL if there is none with a recent value.  While the usual
@@ -113,8 +112,8 @@ typedef struct {
     float outdoor_c;
     float indoor_c;
     uint16_t co2_ppm; /* of the calibrated modules, 0 = none */
-    uint8_t valves;
-    uint8_t demand; /* of the valves for heat, % */
+    uint8_t demands; /* devices that sent one */
+    uint8_t demand; /* of the valves and thermostats for heat, % */
 } Averages;
 
 /* Whole tenths, so that it is never printed as "-0.0" */
@@ -132,7 +131,7 @@ static Averages averages(const App* app, const NetatmoReading* base) {
     uint8_t indoor = 0;
     uint8_t levels = 0;
     uint16_t demand = 0;
-    uint8_t valves = 0;
+    uint8_t demands = 0;
     for(uint8_t i = 0; i < app->sensor_count; ++i) {
         const Sensor* sensor = app->sensors[i];
         const NetatmoReading* data = &sensor->data;
@@ -143,16 +142,16 @@ static Averages averages(const App* app, const NetatmoReading* base) {
             levels++;
         }
         if(!(data->fields & NetatmoFieldTemp) || !is_recent(sensor->last_reading)) continue;
-        if(data->kind == NetatmoKindValve) {
+        if(data->kind == NetatmoKindValve || data->kind == NetatmoKindThermostat) {
             demand += data->valve.demand;
-            valves++;
+            demands++;
         }
         int32_t tenths = (int32_t)(data->temp_c * 10 + (data->temp_c < 0 ? -0.5f : 0.5f));
         if(data->kind == NetatmoKindOutdoor) {
             outdoor_tenths += tenths;
             outdoor++;
         } else {
-            /* also a valve, which has the temperature of its room */
+            /* also a valve or thermostat, which has the temperature of its room */
             indoor_tenths += tenths;
             indoor++;
         }
@@ -164,8 +163,8 @@ static Averages averages(const App* app, const NetatmoReading* base) {
         .outdoor_c = average_temp(outdoor_tenths, outdoor),
         .indoor_c = average_temp(indoor_tenths, indoor),
         .co2_ppm = levels ? (ppm + levels / 2) / levels : 0,
-        .valves = valves,
-        .demand = valves ? (demand + valves / 2) / valves : 0,
+        .demands = demands,
+        .demand = demands ? (demand + demands / 2) / demands : 0,
     };
 }
 
@@ -424,20 +423,13 @@ static void draw_climate(Canvas* canvas, const Sensor* sensor, bool fahrenheit) 
 }
 
 /* Temperature of the room, and below it the target */
-static void draw_valve(Canvas* canvas, const NetatmoReading* data, bool fahrenheit) {
+static void draw_heating(Canvas* canvas, const NetatmoReading* data, bool fahrenheit) {
     char text[12];
     draw_temp(canvas, 0, 128, &data->temp_c, 1, fahrenheit, &upper_digits);
     format_temp(text, sizeof(text), data->valve.target * 0.1f, fahrenheit);
     draw_small(canvas, 6, 61, AlignLeft, "target");
     uint8_t x = draw_number(canvas, 38, 88, 5, text, lower_digits);
     canvas_draw_circle(canvas, x + 1, lower_digits.top + 1, 1);
-}
-
-/* Only its target: the temperature of the room is not known. */
-static void draw_thermostat(Canvas* canvas, const NetatmoReading* data, bool fahrenheit) {
-    const float target = data->valve.target * 0.1f;
-    draw_small(canvas, 64, 9, AlignCenter, "target");
-    draw_temp(canvas, 0, 128, &target, 1, fahrenheit, &named_digits);
 }
 
 static void draw_wind(Canvas* canvas, uint8_t left, const NetatmoReading* data) {
@@ -483,14 +475,14 @@ static uint8_t draw_types(Canvas* canvas, const uint8_t* counts, uint8_t height)
 static const uint8_t house[] = {0x10, 0x00, 0x28, 0x00, 0x44, 0x00, 0x82, 0x00, 0x01, 0x01,
                                 0x82, 0x00, 0x82, 0x00, 0x82, 0x00, 0x82, 0x00, 0xfe, 0x00};
 
-/* A heating system: the average of its rooms, and below it the demand of its valves */
-static void draw_heating(
+/* A heating system: the average of its rooms, and below it their demand for heat */
+static void draw_heating_base(
     Canvas* canvas,
     uint8_t left,
     const Averages* values,
     const uint8_t* types,
     bool fahrenheit) {
-    if(!values->valves) {
+    if(!values->demands) {
         uint8_t space = draw_types(canvas, types, 64) - 4;
         draw_temp(canvas, 0, space, &values->indoor_c, values->indoor, fahrenheit, &rooms_digits);
         return;
@@ -501,7 +493,7 @@ static void draw_heating(
     snprintf(text, sizeof(text), "%u", values->demand);
     const uint8_t width = text_width(text, &lower_digits) + 5;
     uint8_t x = (128 - 15 - width) / 2;
-    const bool several = values->valves > 1;
+    const bool several = values->demands > 1;
     if(several) canvas_draw_xbm(canvas, x + 3, lower_digits.top, 5, 5, small_average);
     draw_flame(canvas, x, several ? 49 : 46);
     x = draw_number(canvas, x + 15, width, 5, text, lower_digits);
@@ -516,8 +508,8 @@ static bool
     if(!values.outdoor && !values.indoor) return false;
     uint8_t types[NETATMO_KIND_COUNT];
     linked_types(app, base, types);
-    if(types[NetatmoKindValve] && !types[NetatmoKindOutdoor]) {
-        draw_heating(canvas, left, &values, types, app->fahrenheit);
+    if((types[NetatmoKindValve] || types[NetatmoKindThermostat]) && !types[NetatmoKindOutdoor]) {
+        draw_heating_base(canvas, left, &values, types, app->fahrenheit);
         return true;
     }
     const float* outdoor = values.outdoor ? &values.outdoor_c : NULL;
@@ -696,10 +688,8 @@ static void saver_draw(Canvas* canvas, void* context) {
         if(!draw_base_values(canvas, left, app, base)) draw_base_state(canvas, app, sensor);
     } else if(sensor->data.kind == NetatmoKindWind) {
         draw_wind(canvas, left, &sensor->data);
-    } else if(sensor->data.kind == NetatmoKindValve) {
-        draw_valve(canvas, &sensor->data, app->fahrenheit);
-    } else if(sensor->data.kind == NetatmoKindThermostat) {
-        draw_thermostat(canvas, &sensor->data, app->fahrenheit);
+    } else if(sensor->data.kind == NetatmoKindValve || sensor->data.kind == NetatmoKindThermostat) {
+        draw_heating(canvas, &sensor->data, app->fahrenheit);
     } else {
         draw_climate(canvas, sensor, app->fahrenheit);
     }

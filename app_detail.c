@@ -107,9 +107,10 @@ static void draw_wind(Canvas* canvas, const Sensor* sensor) {
     draw_right(canvas, LINE_MORE, text);
 }
 
-/* Room and target temperature, and below them the valve: its own temperature, the demand for
- * heat, and how far it is open */
-static void draw_valve(Canvas* canvas, const NetatmoReading* data, bool fahrenheit) {
+/* Room and target temperature, and below them the demand for heat.  A valve also has its own
+ * temperature, and how far it is open. */
+static void draw_heating(Canvas* canvas, const NetatmoReading* data, bool fahrenheit) {
+    const bool is_valve = data->kind == NetatmoKindValve;
     const NetatmoValve* valve = &data->valve;
     char text[20], temp[TEMP_SIZE];
     format_with_unit(temp, data->temp_c, fahrenheit);
@@ -117,12 +118,14 @@ static void draw_valve(Canvas* canvas, const NetatmoReading* data, bool fahrenhe
     format_with_unit(temp, valve->target * 0.1f, fahrenheit);
     snprintf(text, sizeof(text), "to %s", temp);
     draw_plain(canvas, x + 5, LINE_VALUE, text);
+    x = is_valve ? 48 : 2;
+    draw_system(canvas, x, LINE_MORE - 8, NetatmoSystemHeating, false);
+    snprintf(text, sizeof(text), "%u%%", valve->demand);
+    draw_plain(canvas, x + 10, LINE_MORE, text);
+    if(!is_valve) return;
     format_with_unit(temp, valve->at_valve * 0.1f, fahrenheit);
     draw_kind(canvas, 2, LINE_MORE - 8, NetatmoKindValve, false);
     draw_plain(canvas, 14, LINE_MORE, temp);
-    draw_system(canvas, 48, LINE_MORE - 8, NetatmoSystemHeating, false);
-    snprintf(text, sizeof(text), "%u%%", valve->demand);
-    draw_plain(canvas, 58, LINE_MORE, text);
     snprintf(text, sizeof(text), "open --");
     if(valve->open != NETATMO_OPEN_UNKNOWN) {
         snprintf(text, sizeof(text), "open %u%%", valve->open);
@@ -305,15 +308,9 @@ void draw_detail(Canvas* canvas, void* context) {
         draw_plain(canvas, 2, LINE_MORE, "Rain ? mm");
         break;
     case NetatmoKindValve:
-        draw_valve(canvas, data, app->fahrenheit);
+    case NetatmoKindThermostat:
+        draw_heating(canvas, data, app->fahrenheit);
         break;
-    case NetatmoKindThermostat: {
-        uint8_t x = draw_plain(canvas, 2, LINE_VALUE, "Target") + 4;
-        format_with_unit(line, data->valve.target * 0.1f, app->fahrenheit);
-        draw_bold(canvas, x, LINE_VALUE, line);
-        draw_plain(canvas, 2, LINE_MORE, "Room not known yet");
-        break;
-    }
     case NetatmoKindBase:
         draw_modules(canvas, data, &modules, false);
         break;

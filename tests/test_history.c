@@ -339,11 +339,18 @@ int main(int argc, char** argv) {
         assert(netatmo_trend_target(&valve, 0, &r.value[0]) && r.value[0] == 180);
     }
 
-    /* A thermostat has only a target. */
+    /* A thermostat; up to v2.0 without the temperature of the room */
     assert(netatmo_record_parse(
         "2026-12-28 12:00:00,01129104,Thermostat,,,,,,,4154,-80,-90,target 21.0 number 81 data 2E",
         &r));
     assert(r.metrics == 1 << NetatmoMetricTarget && r.value[NetatmoMetricTarget] == 210);
+    assert(r.demand == NETATMO_DEMAND_UNKNOWN);
+    assert(netatmo_record_parse(
+        "2026-12-28 12:00:00,01129104,Thermostat,20.4,,,,,,4154,-80,-90,"
+        "target 21.0 demand 100 number 0 data 2E",
+        &r));
+    assert(r.value[NetatmoMetricTemp] == 204 && r.value[NetatmoMetricTarget] == 210);
+    assert(r.demand == 100);
 
     /* A single record without values: noise, but not from a thermostat */
     {

@@ -35,7 +35,7 @@ as part of this project and is still a work in progress.
 | Rain gauge (experimental) | a count, probably of bucket tips, but **not yet mm of rain**; battery |
 | Base station | its modules, and how well it hears them, but **not its own readings** |
 | Radiator valve (experimental) | room and target temperature, demand for heat, opening, battery |
-| Thermostat (experimental) | target temperature, battery |
+| Thermostat (experimental) | room and target temperature, demand for heat, battery |
 | Others | raw bytes, as their format is unknown |
 
 The base station, which is also the main indoor unit, sends its own temperature, CO2, noise and
@@ -107,7 +107,7 @@ device.
 ### Heating systems
 
 Experimental: the format was worked out from unknown systems nearby and never compared with the
-Netatmo app. In the list, a valve shows the temperature of its room and the target, such as
+Netatmo app. In the list, a valve or thermostat shows the temperature of its room and the target, such as
 `20.5C >21.0`, and a base station of a heating system the number of its modules, such as `9
 heating`.
 
@@ -184,7 +184,7 @@ screen:
   module.
 - **CO2 overview**: the highest CO2 level of all calibrated modules.
 - **Locate module**: all values of the nearest device; for a base station, the averages of its
-  modules and their number by type, and for a thermostat its target temperature. It does not start
+  modules and their number by type. It does not start
   while two devices are about equally near.
 - **Module status**: battery and link of the nearest module; for a base station, its modules with
   the same signs as on its detail page.
@@ -193,7 +193,7 @@ screen:
   battery and link. A device without such a value shows all it has.
 
 A crosshair at the top left means that the values are those of the nearest device. ø before a
-number marks an average of several modules, and a flame the demand for heat of the valves. A CO2
+number marks an average of several modules, and a flame the demand for heat. A CO2
 level above the alert takes turns with the other values, white on black. Old values are not shown;
 without any recent one, the screensaver ends.
 
@@ -220,12 +220,12 @@ everything:
 Both are made from the CSV files, so they only cover times when the app was open.
 
 **Trends** show one device over the last 1 to 24 hours: the latest value in large digits, the
-lowest and highest one in small ones. Dots bridge a time without data. For a valve, the dashed
+lowest and highest one in small ones. Dots bridge a time without data. For a valve or thermostat, the dashed
 line is the target and the low graph below it the opening.
 
 The trends of a **base station** show how reliable its links are: for each module the share of
 missed answers, both directions together, with the average and the highest share. For a heating
-system, the average demand for heat of its valves comes first. Right shows more modules.
+system, the average demand for heat comes first. Right shows more modules.
 
 The **history report** covers the period chosen in Config, one year at most. It starts with an overview; Up/Down
 changes the device and Right/Left the page: records and strongest signal, then the highest,

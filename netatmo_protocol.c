@@ -231,7 +231,7 @@ static bool decode_heating(const uint8_t* b, NetatmoReading* out) {
     if(len < 11 || b[5] != 0x7d || b[7] != 0xff || b[8] != 0x00) return false;
     NetatmoKind kind = NetatmoKindOther;
     NetatmoValve valve = {.open = NETATMO_OPEN_UNKNOWN};
-    int16_t room = 0;
+    int32_t room = 0; /* 0.01 degrees C */
     uint16_t battery_mv = 0;
     bool clock = false;
     uint8_t pos = 9;
@@ -250,8 +250,11 @@ static bool decode_heating(const uint8_t* b, NetatmoReading* out) {
             valve.number = (uint16_t)le16(&d[15]);
             room = le16(&d[17]);
         } else if(type == 0x0e && size == 16) {
+            /* A list of type and value: 00 room, 12 target, 15 demand, 14 unknown, 16 number */
             kind = NetatmoKindThermostat;
-            valve.target = le16(&d[1]); /* the same again in d[4] */
+            room = le16(&d[1]) * 10;
+            valve.target = le16(&d[4]);
+            valve.demand = d[7];
             valve.number = (uint16_t)le16(&d[14]);
         } else if(type == 0x29 && size == 13) {
             /* Motor: the open end, the closed end, and where it is */
@@ -269,15 +272,12 @@ static bool decode_heating(const uint8_t* b, NetatmoReading* out) {
 
     NetatmoReading check = {.kind = kind, .battery_mv = battery_mv};
     if(battery_mv && !battery_plausible(&check)) return false;
-    if(valve.target < 0 || valve.target > 400) return false;
-    if(kind == NetatmoKindValve) {
-        if(room < -2000 || room > 6000 || valve.at_valve < -200 || valve.at_valve > 900 ||
-           valve.demand > 100) {
-            return false;
-        }
-        out->temp_c = room * 0.01f;
-        out->fields |= NetatmoFieldTemp | NetatmoFieldValve;
+    if(valve.target < 0 || valve.target > 400 || room < -2000 || room > 6000 ||
+       valve.at_valve < -200 || valve.at_valve > 900 || valve.demand > 100) {
+        return false;
     }
+    out->temp_c = room * 0.01f;
+    out->fields |= NetatmoFieldTemp | NetatmoFieldValve;
     if(battery_mv) out->fields |= NetatmoFieldBattery;
     out->battery_mv = battery_mv;
     out->valve = valve;
@@ -666,6 +666,8 @@ bool netatmo_csv_row(
             (double)(valve->at_valve * 0.1f),
             valve->demand,
             valve->state);
+    } else if(reading->kind == NetatmoKindThermostat) {
+        text += snprintf(&raw[text], sizeof(raw) - text, "demand %u ", valve->demand);
     }
     if(reading->kind == NetatmoKindValve || reading->kind == NetatmoKindThermostat) {
         text += snprintf(&raw[text], sizeof(raw) - text, "number %u data ", valve->number);

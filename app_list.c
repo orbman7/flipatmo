@@ -46,15 +46,11 @@ static void
                 "%.0fkm/h %s",
                 (double)data->wind_kmh,
                 wind_dir_cardinal(data->wind_dir_deg));
-        } else if(data->kind == NetatmoKindValve) {
+        } else if(data->kind == NetatmoKindValve || data->kind == NetatmoKindThermostat) {
             /* the target is added in draw_sensor_row() */
             char temp[10];
             format_temp(temp, sizeof(temp), data->temp_c, fahrenheit);
             snprintf(out, size, "%s%c", temp, fahrenheit ? 'F' : 'C');
-        } else if(data->kind == NetatmoKindThermostat) {
-            char target[10];
-            format_temp(target, sizeof(target), data->valve.target * 0.1f, fahrenheit);
-            snprintf(out, size, "to %s%c", target, fahrenheit ? 'F' : 'C');
         } else if(data->kind == NetatmoKindBase && sensor->system == NetatmoSystemHeating) {
             snprintf(out, size, "%u heating", data->link_count);
         } else if(data->kind == NetatmoKindBase) {
@@ -172,7 +168,9 @@ static void draw_sensor_row(
     uint8_t value_x = 56 + pad * 6;
     uint8_t clock_gap = old && pad ? 129 - right : 0;
     value_x -= clock_gap;
-    if(reading_mode == ListReadingValue && sensor->data.kind == NetatmoKindValve) {
+    const NetatmoKind kind = sensor->data.kind;
+    if(reading_mode == ListReadingValue &&
+       (kind == NetatmoKindValve || kind == NetatmoKindThermostat)) {
         /* The room in the column of the other temperatures, then the target in small digits */
         char target[12] = ">";
         format_temp(target + 1, sizeof(target) - 1, sensor->data.valve.target * 0.1f, fahrenheit);

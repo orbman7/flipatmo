@@ -122,8 +122,8 @@ Polls can have the length of a module frame, such as `06` with a single module, 
 
 ## 4. Addresses
 
-The four ID bytes follow `LEN` and look like this in every station seen so far (five weather
-stations and four heating systems): [C] for the pattern, [L] for the meaning
+The four ID bytes follow `LEN` and look like this in every station seen so far (seven weather
+stations and six heating systems): [C] for the pattern, [L] for the meaning
 
 | Device | Byte 1 | Byte 2 | Byte 3 | Byte 4 |
 | --- | --- | --- | --- | --- |
@@ -191,7 +191,7 @@ Weather station, measured over 40 minutes with 1 ms resolution: [C]
 - **Constants** (block `11`): once in 128 cycles, with the CO2 after the short gap, so `LEN` is `29`.
   Seen 4 times in the 40 minutes. [L] `24` is probably the same frame when CO2 is missing. [G]
 - **Wind gauge:** data every 6 s, so in every cycle. [P] **Rain gauge:** about half of its frames are
-  long [P], so probably every second one: two gaps heard here were 8 and 78 cycles. [L]
+  long [P], so probably every second one: three gaps heard here were 8, 10 and 78 cycles. [L]
 - **Heating:** the devices send data in every cycle. Valves send their blocks in turn: all of them take three cycles. [C]
 
 ### Is data requested?
@@ -287,30 +287,32 @@ How gusts are sent is not known.
 
 ### Rain gauge, `17`
 
-From three frames of a gauge heard here, which was not seen itself, and the published ones of
+From five frames of two gauges heard here, which were not seen themselves, and the published ones of
 another gauge: [C] for the structure, [L] for the device.
 
 | Byte | Content | |
 | --- | --- | --- |
 | 0-6 | as in other weather frames | [C] |
-| 7-8 | battery, mV: 2442 and 2313, so two cells | [L] |
+| 7-8 | battery, mV: 2313 to 3389, so two cells | [L] |
 | 9-16, 18-20 | zeros | unknown |
-| 17 | firmware version: 14 in both | [L] |
+| 17 | firmware version: 14 in all three | [L] |
 | 21 | `04`, block type | [L] |
-| 22-23 | a count: 186 in one gauge, 290 in the other | [L] |
+| 22-23 | a count: 186, 290 and 297 in the three gauges | [L] |
 
 - The count did not change within 9 minutes without rain, and was 290 while Netatmo showed 0 mm. So
   it is not the rain of the last hour, but probably runs on, and a receiver needs the difference of
   two frames. [L]
 - Netatmo's gauge is a tipping bucket with about 0.1 mm per tip, so the count is probably the number
   of tips. [G] The public map showed 1.2 mm near the first gauge, which would be 12 tips and not 186.
+- All three counts are small: as tips they are only 19 to 30 mm of rain. A total since the start would be in the
+  thousands after a year, so the count probably starts again or wraps around at a low value, or it does not count tips. [L]
 - The published frames seem to have the length `1F`, but in them a single 0 between two 1s was received as 1. With that
   undone, one of them passes the checksum. [C]
 
 ## 7. Heating frames
 
-From four systems heard by chance, so the devices themselves are not confirmed: 271 frames of 12 radiator valves in
-three systems and 152 frames of two other devices, probably thermostats. All fit this structure to the last byte. [C]
+From six systems heard by chance, so the devices themselves are not confirmed: 273 frames of 13 radiator valves in
+four systems and 153 frames of three other devices, probably thermostats. All fit this structure to the last byte. [C]
 
 | Byte | Content |
 | --- | --- |
@@ -330,11 +332,13 @@ Unlike in weather frames, each block has a length byte. The clock is the easiest
 | `1F` | 10 | valve | page 1 to 3, see below |
 | `0E` | 16 | thermostat, always | see below |
 | `1F` | 9 | thermostat | constant, perhaps an identifier [G] |
-| `22` | 8 | thermostat | bytes 3-4: 4153 to 4487, battery in mV [L]; the rest nearly constant |
+| `22` | 8 | thermostat | bytes 3-4: 3768 to 4487, battery in mV [L]; 5-6: 23, 27 and 30, more with a lower battery; the rest nearly constant |
 
 A valve sends `29` in one frame, then two frames with `30`, `20` and `1F` in changing pairs. [C]
 
 **Clock `0D`:** bytes 0-3 Unix time (UTC), 4 second, 5 minute, 6 hour in local time, 7 weekday (0 = Sunday). [C]
+It is right within seconds, except in one thermostat: 46 days behind, in its only frame. The number from its base was 0. Perhaps
+that base had no internet connection. [G]
 
 ### Radiator valves
 
@@ -348,14 +352,14 @@ Offsets within the data. Main values, `0E`:
 | 9-10 | target temperature, 0.1 °C [L] |
 | 11-12 | temperature at the valve, 0.1 °C: up to 4 °C more near a hot radiator [L] |
 | 13 | heating demand in %: 0, 40 and 100 seen: 100 with the room 0.2 to 0.5 °C below its target, 40 also with the room at its target [L] |
-| 14 | `10` or `00`, a state of the system: unknown. It can change and return within minutes, in each valve at another time, once right after the command `27` of the base, see below. Boiler on or off? [G] Byte 3 of `20` is `10` or `18` with it, but can change a few frames earlier or later |
+| 14 | `10` or `00`, a state of the system: unknown. It can change and return within minutes, in each valve at another time, once right after the command `27` of the base, see below. Boiler on or off? [G] Byte 3 of `20` is `10` or `18` with it (once `1C` with `00`), but can change a few frames earlier or later |
 | 15-16 | number from the base, the same for all valves, see the poll below |
 | 17-18 | temperature of the room, 0.01 °C [L]: the average of two valves in the same room [C] |
 
-**Motor `29`:** bytes 1-2 and 3-4 are fixed for each valve and always 1121 to 1543 apart, probably the open and the
+**Motor `29`:** bytes 1-2 and 3-4 are fixed for each valve and always 1121 to 1543 apart: the open and the
 closed end. Bytes 5-6 are the position between them, equal to 3-4 when closed. A valve that was closed
 without demand was 20 to 22 % open with a demand of 40. With a demand
-of 100 one was fully open. [L] Bytes 7-8 are the opening in 0.1 %: 200, 225 and 1000 where the position gives 20.0,
+of 100 two were fully open. [L] Bytes 7-8 are the opening in 0.1 %: 200, 225 and 1000 where the position gives 20.0,
 22.5 and 100.0 %. [C] One valve, 4.5 % open without demand, always had `00 D0` there: unknown. Bytes 9-12 are fixed: unknown.
 
 **Battery `30`:** bytes 1-2 (2871 to 3429) and 3-4 (1835 to 2576) are probably the voltage of two cells in mV, idle and
@@ -366,10 +370,24 @@ per valve on page 1 and are zero on page 3. On page 2 they are equal in all valv
 
 ### Thermostat
 
-`0E` with 16 bytes: `00 82 00 12 82 00 15 00 14 00 00 00 00 16 xx 00`. For hours only `xx` changed, from 81 to 61. It is the
-number from the base, as in bytes 15-16 of the valves. [C] Bytes 1-2 and 4-5 were 130 in one device and 210 in the other,
-and all the rest was equal: probably the target temperature, 13.0 and 21.0 °C. [L] No current temperature was found. It has none of the
-motor blocks, and 4.15 to 4.49 V suits the three cells of a thermostat better than the two of a valve.
+The main values, `0E` with 16 bytes, are a list of type and value without lengths, as in weather frames: [L]
+
+```
+00 82 00 | 12 82 00 | 15 00 | 14 00 00 00 00 | 16 51 00     room 13.0, target 13.0, demand 0
+00 CC 00 | 12 D2 00 | 15 64 | 14 00 00 00 00 | 16 00 00     room 20.4, target 21.0, demand 100
+```
+
+| Type | Bytes | Content |
+| --- | --- | --- |
+| `00` | 2 | room temperature, 0.1 °C, the same type as in weather frames [L] |
+| `12` | 2 | target temperature, 0.1 °C [L] |
+| `15` | 1 | demand for heat, % [L] |
+| `14` | 4 | zeros, unknown |
+| `16` | 2 | the number from the base, as in bytes 15-16 of the valves [C] |
+
+- In two devices without demand, room and target were exactly equal, in one of them for 3.5 hours. So a thermostat may
+  report the target while the room is close to it. [G]
+- It has none of the motor blocks, and 3.77 to 4.49 V suits the three cells of a thermostat better than the two of a valve.
 
 ### Poll with data
 
@@ -383,7 +401,7 @@ After the usual pairs, a heating base can send data to its devices:
 - After `25`, each `09 01 number` names a module, followed by a block for it: type, length, value. [C]
 - `1B` is the room temperature in 0.01 °C, which the valve then has in bytes 17-18. [C]
 - `15` is the number that the valves then have in bytes 15-16. [C] Its meaning is unknown.
-  Seen: 61 to 145, the same in two systems and different in a third at the same time. It stays the same for an hour or
+  Seen: 61 to 181, and 0 in one system. It was the same in two systems and different in others at the same time. It stays the same for an hour or
   more and then jumps, on one day 101, 123, 145, 113, and 93 and 105 the next morning. So it is no counter. It is not the outdoor temperature in 0.1 °C or its
   forecast: it was 3.8 to 7.4 °C above the real one, on a day without sun. It did not follow the demand of the valves,
   the wind or the air pressure either. Perhaps it is not a temperature at all. [G]
@@ -438,9 +456,9 @@ rtl_433 -f 868.95M -s 1024k -R 0 -X 'n=netatmo,m=FSK_PCM,s=10,l=10,r=800,preambl
 
 | Question | What would help |
 | --- | --- |
-| Rain per count of the rain gauge, and when the count starts again | frames before and after a known amount of rain, or a change of batteries |
+| Rain per count of the rain gauge, and when or at which value the count starts again | frames before and after a known amount of rain or a change of batteries, and of the same gauge over weeks |
 | Wind gusts, wind constants | frames of a real gauge with Netatmo's values |
-| Valve and thermostat values | frames of a known device while its target changes and while it heats |
+| Valve and thermostat values; does a thermostat report the real room temperature? | frames of a known device while its target changes and while it heats |
 | Number sent to all valves (`15`) | recording for a day to see when it jumps, or the values in the Netatmo app of such a system |
 | Byte 5 (`7D` or `00`), bytes 9-16, 18-21 | frames of other models and firmware versions |
 | Are poll values other than `AA` and `88` dB? | more such polls, together with the link of the same modules |
@@ -559,6 +577,7 @@ Based on own recordings, with invented IDs, constants and times, and the CRC cal
 | `29011291037DB3831500000000000000003500000000B20001350E7D6802001111223344556677880102AA82` | indoor: 17.8 °C, 53 %, 5507 mV, raw CO2 157821, constants |
 | `17011291067DB1880900000000000000000E00000004BA002D49` | rain gauge (likely): count 186, 2440 mV, firmware 14 |
 | `39011291027DB9FF000E10008200128200150014000000001651000D080000006B200809051F0900112233445566778822080250023B101B0000CE46` | thermostat (likely), clock 2026-11-20 08:08:32 UTC, 09:08:32 local |
+| `39011291027DB9FF000E10007C00128200156414000000001651000D080000006B200809051F0900112233445566778822080250023B101B00004A3E` | the same while it heats: room 12.4, target 13.0 °C, demand 100 % |
 | `170012907E02AA20045100000009670000002209000000FF2FF6` | poll of a heating base with data |
 | `1B0012907E02AA038804AA06AA250901031B029E070901041B029E07450B` | poll with a room temperature of 19.50 °C for 03 and 04 |
 | `36011291037DB5FF000E130300000000C6009207C800DF0064005F009E070D0807F7FF6A0F1E0805290D01BC029E077206B400AC0DA406A605` | valve: 19.38 °C, room 19.50, target 20.0, 100 %, motor |
