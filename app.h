@@ -134,6 +134,7 @@ typedef struct {
     uint32_t last_row; /* base station: last CSV row, 0 = none */
     bool cycle_saved; /* its rows have the cycle */
     NetatmoPollRows poll_rows; /* base: polls with data; heating module: its frames */
+    uint8_t status_rows; /* see netatmo_status_row_due() */
     NetatmoPollCounts poll_counts; /* since the last row */
     uint32_t unheard; /* base: how often its modules had not heard it, since the start */
     NetatmoPollRows unheard_rows; /* extra rows when that changes */
@@ -414,6 +415,7 @@ void remove_device(App* app, uint32_t id);
 void arrange_sensors(App* app);
 bool base_row_due(App* app, NetatmoReading* base, uint32_t* cycle_ms, NetatmoPollCounts* counts);
 bool raw_row_due(App* app, const NetatmoReading* reading);
+bool status_row_due(App* app, const NetatmoReading* reading);
 bool heating_row_due(App* app, NetatmoReading* reading);
 void select_previous(App* app);
 void select_next(App* app);

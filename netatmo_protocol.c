@@ -516,6 +516,20 @@ bool netatmo_raw_row_due(NetatmoPollRows* rows, const NetatmoReading* reading, u
     return true;
 }
 
+bool netatmo_status_row_due(
+    uint8_t* saved,
+    NetatmoPollRows* rows,
+    const NetatmoReading* reading,
+    bool full,
+    uint32_t time) {
+    if(!full && *saved < NETATMO_STATUS_ROWS) {
+        ++*saved;
+        return true;
+    }
+    const uint8_t byte = reading->raw[5];
+    return byte != 0x7d && netatmo_poll_row_due(rows, 0x100 | byte, time);
+}
+
 uint32_t netatmo_poll_hash(const NetatmoReading* base) {
     if(!base->poll_data) return 0;
     uint32_t hash = 2166136261u; /* FNV-1a */
@@ -678,6 +692,7 @@ bool netatmo_csv_row(
     }
     /* TODO: remove when it is known how gusts are sent; the frames are only saved for that. */
     if(reading->kind == NetatmoKindWind) text = snprintf(raw, sizeof(raw), "data ");
+    if(reading->kind == NetatmoKindModule) text = snprintf(raw, sizeof(raw), "data ");
     if(reading->raw_only && reading->kind == NetatmoKindOther) {
         text = snprintf(raw, sizeof(raw), "sync %04X data ", reading->sync);
     }

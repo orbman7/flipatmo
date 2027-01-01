@@ -439,6 +439,21 @@ bool raw_row_due(App* app, const NetatmoReading* reading) {
     return due;
 }
 
+/* Heartbeats, see netatmo_status_row_due(); not of a device that is not listed yet, as it may be
+ * noise */
+bool status_row_due(App* app, const NetatmoReading* reading) {
+    furi_mutex_acquire(app->mutex, FuriWaitForever);
+    Sensor* sensor = sensor_find(app, reading->id);
+    const bool due = sensor && netatmo_status_row_due(
+                                   &sensor->status_rows,
+                                   &sensor->poll_rows,
+                                   reading,
+                                   sensor->data.kind != NetatmoKindModule,
+                                   furi_get_tick());
+    furi_mutex_release(app->mutex);
+    return due;
+}
+
 /* The system volume applies. */
 static const NotificationSequence sequence_co2_beep = {
     &message_note_c7,

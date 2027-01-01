@@ -212,6 +212,8 @@ devices send too often to save everything:
   Since the last row, it did not hear module 02 in 12 of 94 polls (`M>B`, module to base), and
   module 02 had not heard the base in 3 of 80 frames (`B>M`). `value` and `data` are other
   content of the polls, mostly of unknown meaning.
+- **Heartbeats of modules**: only until the first full reading, and at most 3. They show that a
+  module was near when you passed it quickly. Trends and history report leave them out.
 - **At the research frequencies**, such as 869.4 MHz: a row for each frame that differs from the
   last one of that device, and at least one every 5 minutes. The `raw` column has the sync word
   and the whole frame.

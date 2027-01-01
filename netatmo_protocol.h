@@ -296,6 +296,17 @@ bool netatmo_raw_row_due(NetatmoPollRows* rows, const NetatmoReading* reading, u
  * and one at least every 5 minutes. */
 bool netatmo_heating_row_due(NetatmoPollRows* rows, const NetatmoReading* reading, uint32_t time);
 
+/* A status frame, the heartbeat of a module, only tells that the module exists.  So the first ones
+ * are saved, until a full frame comes, which has all of it.  More than one, as the signal level of
+ * such a short frame is often far too low.  Later only with an unusual byte 5, as often as a poll. */
+#define NETATMO_STATUS_ROWS 3
+bool netatmo_status_row_due(
+    uint8_t* saved, /* status frames so far */
+    NetatmoPollRows* rows,
+    const NetatmoReading* reading,
+    bool full, /* there was a full frame */
+    uint32_t time);
+
 /* Complete a frame of a valve with values that only come in its other frames */
 void netatmo_valve_merge(NetatmoReading* reading, const NetatmoReading* previous);
 

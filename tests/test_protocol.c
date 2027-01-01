@@ -862,6 +862,21 @@ int main(void) {
 
     assert(netatmo_decode_frame(status, sizeof(status), &r));
     assert(r.kind == NetatmoKindModule && r.id == 0x015a9102 && r.link_db == -83);
+    char heartbeat[200];
+    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, "869.0", heartbeat, sizeof(heartbeat)));
+    assert(!strncmp(heartbeat, "t,015A9102,Module,,,,,,,,-83,-90,data 06015A91027DAD", 51));
+    /* Saved three times at most, and not at all after a full frame, unless byte 5 is unusual */
+    uint8_t saved = 0;
+    NetatmoPollRows status_rows = {0};
+    for(uint32_t i = 0; i < 100; ++i)
+        assert(netatmo_status_row_due(&saved, &status_rows, &r, false, i * 6409) == (i < 3));
+    saved = 1;
+    assert(!netatmo_status_row_due(&saved, &status_rows, &r, true, 0) && saved == 1);
+    NetatmoReading unusual = r;
+    unusual.raw[5] = 0;
+    assert(netatmo_status_row_due(&saved, &status_rows, &unusual, true, 1000));
+    assert(!netatmo_status_row_due(&saved, &status_rows, &unusual, true, 7000));
+    assert(!netatmo_status_row_due(&saved, &status_rows, &r, true, 14000));
 
     /* rtl_433 reports 3.167 km/h from 236 degrees for this frame. */
     assert(netatmo_decode_frame(wind, sizeof(wind), &r));

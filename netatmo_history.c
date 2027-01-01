@@ -203,6 +203,7 @@ bool netatmo_record_parse(const char* line, NetatmoRecord* record) {
             record->kind = (NetatmoKind)kind;
         }
     }
+    if(record->kind == NetatmoKindModule) return false;
     pos = end + 1;
 
     /* temperature, humidity, CO2 ppm, CO2 raw, wind */

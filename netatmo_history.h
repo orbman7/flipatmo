@@ -45,7 +45,7 @@ void netatmo_time_pretty(uint32_t time, bool year, char* out, size_t size);
 bool netatmo_record_time(const char* line, uint32_t* time);
 /* Parse one line; of the "raw" column only some values and the clock of a heating module and, for a base
  * station, the cycle and links are used; links points into the line.  False for the header,
- * incomplete and damaged lines. */
+ * incomplete and damaged lines, and for heartbeats, which have no values. */
 bool netatmo_record_parse(const char* line, NetatmoRecord* record);
 /* The frequencies in a row about the settings, 0 for any other line.  Also gives its time. */
 uint8_t netatmo_record_listened(const char* line, uint32_t* time);
