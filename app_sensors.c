@@ -473,7 +473,6 @@ void clear_sensors(App* app) {
         free(app->sensors[--app->sensor_count]);
     app->selected = 0;
     app->picked = false;
-    app->frames_total = 0;
     memset(app->unconfirmed, 0, sizeof(app->unconfirmed));
     furi_mutex_release(app->mutex);
 }

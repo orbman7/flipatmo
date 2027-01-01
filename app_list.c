@@ -262,6 +262,18 @@ static void draw_scrollbar(Canvas* canvas, uint8_t first, uint8_t count) {
     canvas_draw_line(canvas, 127, y, 127, y + length - 1);
 }
 
+/* 999, 1.2k, 12k */
+static void format_count(uint32_t count, char* out, size_t size) {
+    const unsigned long tenths = count / 100;
+    if(count < 1000) {
+        snprintf(out, size, "%lu", (unsigned long)count);
+    } else if(count < 10000) {
+        snprintf(out, size, "%lu.%luk", tenths / 10, tenths % 10);
+    } else {
+        snprintf(out, size, "%luk", tenths / 10);
+    }
+}
+
 /* The bottom of all list screens: frequency, frames received by the radio, rows saved in the
  * CSV file, and after a plus those still to be saved if that takes long.  The caller holds
  * the mutex. */
@@ -271,9 +283,11 @@ static void draw_status_bar(Canvas* canvas, const App* app, bool more) {
     canvas_draw_line(canvas, 0, 57, 127, 57);
     draw_tiny(canvas, 2, 64, AlignLeft, bands[app->channel].name);
     canvas_draw_xbm(canvas, 38, 59, 7, 5, waves);
-    snprintf(text, sizeof(text), "%lu", (unsigned long)app->frames_total);
-    draw_tiny(canvas, 47, 64, AlignLeft, text);
-    snprintf(text, sizeof(text), "CSV %lu", (unsigned long)app->csv_rows);
+    char count[12];
+    format_count(app->frames_total, count, sizeof(count));
+    draw_tiny(canvas, 47, 64, AlignLeft, count);
+    format_count(app->csv_rows, count, sizeof(count));
+    snprintf(text, sizeof(text), "CSV %s", count);
     if(app->csv_waiting_count && furi_get_tick() - app->csv_waiting[0].tick > CSV_LATE_MS) {
         const size_t length = strlen(text);
         snprintf(text + length, sizeof(text) - length, "+%u", (unsigned)app->csv_waiting_count);
