@@ -76,6 +76,7 @@ static void tick_event_callback(void* context) {
     scan_finish(app);
     history_finish(app);
     data_delete_daily(app);
+    csv_append_settings(app);
     arrange_sensors(app);
     if(app->trend) trend_update(app);
     saver_update(app);

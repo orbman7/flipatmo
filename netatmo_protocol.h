@@ -132,7 +132,7 @@ typedef struct {
 
     uint8_t raw[NETATMO_FRAME_MAX]; /* LEN, payload, CRC */
     uint8_t raw_size;
-    uint16_t band; /* of a stream that takes frames as they are, see there; otherwise 0 */
+    bool raw_only; /* from a stream that takes frames as they are, see there */
 } NetatmoReading;
 
 /* Local time in the frame of a heating module, in seconds since 2000-01-01, 0 if there is none.
@@ -329,11 +329,11 @@ uint8_t netatmo_missed_percent(const NetatmoAnswers* answers);
 
 #define NETATMO_CSV_HEADER                                              \
     "time,id,type,temperature_c,humidity_pct,co2_ppm,co2_raw,wind_kmh," \
-    "wind_dir_deg,battery_mv,link_db,rssi_dbm,raw\n"
+    "wind_dir_deg,battery_mv,link_db,rssi_dbm,raw,freq_mhz\n"
 
 /*
  * One CSV line for a received frame.  Values the frame does not contain stay
- * empty; the last one has the raw bytes of an undocumented frame or block, the other values
+ * empty; "raw" has the raw bytes of an undocumented frame or block, the other values
  * of a heating module with its raw bytes, or the numbers of
  * the modules that a base station polls and its cycle, if known (not 0).  co2_ppm is 0
  * for a module without calibration.  Returns false if the line does not fit.
@@ -345,6 +345,7 @@ bool netatmo_csv_row(
     uint32_t cycle_ms,
     const NetatmoPollCounts* counts, /* only for a base, or NULL */
     int rssi,
+    const char* mhz, /* where it was received */
     char* out,
     size_t size);
 
@@ -385,9 +386,9 @@ typedef struct {
      * change an entry at any time; 0 = unused.  Set after netatmo_stream_reset(). */
     const volatile uint32_t* blocked;
     uint8_t blocked_max;
-    /* On a frequency of devices with unknown frames, in 0.1 MHz: only the polls of a base are
-     * decoded, any other frame with a valid CRC is NetatmoKindOther.  0 = decode all. */
-    uint16_t band;
+    /* On a frequency of devices with unknown frames: only the polls of a base are decoded,
+     * any other frame with a valid CRC is NetatmoKindOther. */
+    bool raw_only;
 } NetatmoStream;
 
 /* The base station (00 <station> 90 7E) of a module (01 <station> 91 <number>), or the base

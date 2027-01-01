@@ -2,6 +2,7 @@
 #include "app.h"
 
 static void config_store(App* app) {
+    app->settings_tick = furi_get_tick();
     if(!config_save(app)) show_result(app, false);
 }
 

@@ -237,7 +237,7 @@ static void test_heating(void) {
     assert(netatmo_decode_frame(frame, heating_frame(frame, battery, sizeof(battery)), &r));
     assert(r.battery_mv == 3000 && r.valve.open == NETATMO_OPEN_UNKNOWN);
     assert(!netatmo_kind_info(r.kind)->percent_known);
-    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, sizeof(row)));
+    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, "869.0", row, sizeof(row)));
     assert(strstr(
         row,
         "t,01129103,Valve,20.6,,,,,,3000,-80,-90,target 21.0 valve 24.0 demand 100 "
@@ -245,7 +245,7 @@ static void test_heating(void) {
     netatmo_valve_merge(&r, &before);
     assert(r.valve.open == 20 && r.battery_mv == 3000);
     assert(
-        netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, sizeof(row)) &&
+        netatmo_csv_row(&r, "t", 0, 0, NULL, -90, "869.0", row, sizeof(row)) &&
         strstr(row, ",target 21.0 open 20 valve 24.0 "));
     netatmo_valve_merge(&before, &r);
     assert(before.battery_mv == 3000 && (before.fields & NetatmoFieldBattery));
@@ -285,7 +285,7 @@ static void test_heating(void) {
     assert(r.kind == NetatmoKindThermostat && r.battery_mv == 4154 && r.valve.number == 81);
     assert(r.valve.target == 130 && r.valve.demand == 0);
     assert((r.fields & NetatmoFieldTemp) && fabsf(r.temp_c - 13.0f) < 0.001f);
-    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, sizeof(row)));
+    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, "869.0", row, sizeof(row)));
     assert(strstr(
         row, ",Thermostat,13.0,,,,,,4154,-80,-90,target 13.0 demand 0 number 81 data 2E0112"));
     /* Colder than its target, so it asks for heat */
@@ -293,7 +293,7 @@ static void test_heating(void) {
     thermostat[9] = 100;
     assert(netatmo_decode_frame(frame, heating_frame(frame, thermostat, sizeof(thermostat)), &r));
     assert(r.valve.target == 130 && r.valve.demand == 100 && fabsf(r.temp_c - 12.4f) < 0.001f);
-    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, sizeof(row)));
+    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, "869.0", row, sizeof(row)));
     assert(
         strstr(row, ",Thermostat,12.4,,,,,,4154,-80,-90,target 13.0 demand 100 number 81 data"));
     thermostat[9] = 101;
@@ -322,11 +322,11 @@ static void test_long_polls(void) {
                                    0x07, 0x09, 0x01, 0x04, 0x1b, 0x02, 0x9e, 0x07, 0x45, 0x0b};
     assert(netatmo_decode_frame(data, sizeof(data), &r));
     assert(r.kind == NetatmoKindBase && r.link_count == 4 && r.links[3].module == 6);
-    assert(netatmo_csv_row(&r, "t", 0, 10757, NULL, -90, row, sizeof(row)));
+    assert(netatmo_csv_row(&r, "t", 0, 10757, NULL, -90, "869.0", row, sizeof(row)));
     assert(!strcmp(
         row,
         "t,0012907E,Base,,,,,,,,,-90,02 03 04 06 cycle 10.757s data "
-        "250901031B029E070901041B029E07\n"));
+        "250901031B029E070901041B029E07,869.0\n"));
 
     uint8_t payload[NETATMO_LEN_MAX - 4];
     for(uint8_t i = 0; i < NETATMO_LINKS_MAX; ++i) {
@@ -340,9 +340,10 @@ static void test_long_polls(void) {
     /* the longest row */
     memset(payload + 2 * NETATMO_LINKS_MAX, 0x25, sizeof(payload) - 2 * NETATMO_LINKS_MAX);
     assert(decode_base(payload, sizeof(payload), &r) && r.kind == NetatmoKindBase);
-    assert(netatmo_csv_row(&r, "2026-12-28 12:00:00", 0, 10757, NULL, -100, row, sizeof(row)));
-    assert(!strcmp(row + strlen(row) - 5, "2525\n"));
-    assert(strlen(strstr(row, "data ")) == 6 + 2 * (sizeof(payload) - 2 * NETATMO_LINKS_MAX));
+    assert(netatmo_csv_row(
+        &r, "2026-12-28 12:00:00", 0, 10757, NULL, -100, "869.0", row, sizeof(row)));
+    assert(!strcmp(row + strlen(row) - 11, "2525,869.0\n"));
+    assert(strlen(strstr(row, "data ")) == 12 + 2 * (sizeof(payload) - 2 * NETATMO_LINKS_MAX));
 
     /* A base that sends other data in each poll, also when the clock starts again at 0 */
     for(uint32_t start = 0; start < 2; ++start) {
@@ -391,15 +392,15 @@ static void test_long_polls(void) {
         assert(decode_base(values, sizeof(values), &r));
         netatmo_poll_count(&counts, &r);
     }
-    assert(netatmo_csv_row(&r, "t", 0, 6409, &counts, -90, row, sizeof(row)));
-    assert(
-        !strcmp(row, "t,0012907E,Base,,,,,,,,,-90,02 03 04 cycle 6.409s M>B 02:12 04:1 of 94\n"));
+    assert(netatmo_csv_row(&r, "t", 0, 6409, &counts, -90, "869.0", row, sizeof(row)));
+    assert(!strcmp(
+        row, "t,0012907E,Base,,,,,,,,,-90,02 03 04 cycle 6.409s M>B 02:12 04:1 of 94,869.0\n"));
     memset(&counts, 0, sizeof(counts));
     values[3] = 0xb1;
     assert(decode_base(values, sizeof(values), &r));
     netatmo_poll_count(&counts, &r);
-    assert(netatmo_csv_row(&r, "t", 0, 0, &counts, -90, row, sizeof(row)));
-    assert(!strcmp(row, "t,0012907E,Base,,,,,,,,,-90,02 03 04 M>B none of 1 value 03:B1\n"));
+    assert(netatmo_csv_row(&r, "t", 0, 0, &counts, -90, "869.0", row, sizeof(row)));
+    assert(!strcmp(row, "t,0012907E,Base,,,,,,,,,-90,02 03 04 M>B none of 1 value 03:B1,869.0\n"));
     /* and polls that a module missed */
     NetatmoReading status = {.id = 0x01129103, .fields = NetatmoFieldLink, .link_db = -120};
     netatmo_frame_count(&counts, &status);
@@ -407,8 +408,8 @@ static void test_long_polls(void) {
     netatmo_frame_count(&counts, &status);
     status.id = 0x01129102;
     netatmo_frame_count(&counts, &status);
-    assert(netatmo_csv_row(&r, "t", 0, 0, &counts, -90, row, sizeof(row)));
-    assert(strstr(row, ",02 03 04 M>B none of 1 B>M 02:0/1 03:1/2 value 03:B1\n"));
+    assert(netatmo_csv_row(&r, "t", 0, 0, &counts, -90, "869.0", row, sizeof(row)));
+    assert(strstr(row, ",02 03 04 M>B none of 1 B>M 02:0/1 03:1/2 value 03:B1,869.0\n"));
     /* the most there can be: all modules missed and with other values, and data */
     char longest_row[800];
     memset(&counts, 0, sizeof(counts));
@@ -425,9 +426,17 @@ static void test_long_polls(void) {
     }
     assert(counts.polls == 255 && counts.missed[2] == 254);
     assert(netatmo_csv_row(
-        &r, "2026-12-28 12:00:00", 0, 4294967295u, &counts, -100, longest_row, sizeof(longest_row)));
+        &r,
+        "2026-12-28 12:00:00",
+        0,
+        4294967295u,
+        &counts,
+        -100,
+        "869.0",
+        longest_row,
+        sizeof(longest_row)));
     assert(strstr(longest_row, " 15:254 of 255 B>M 02:255/255 "));
-    assert(strlen(strstr(longest_row, "data ")) == 6 + 34); /* not cut off */
+    assert(strlen(strstr(longest_row, "data ")) == 12 + 34); /* not cut off */
     assert(strstr(longest_row, " value 02:B0 ") - longest_row < 511); /* read by the history */
 
     /* Missed answers of a module in the last 64 polls */
@@ -509,15 +518,15 @@ static void test_raw_band(void) {
     Sink sink = {0};
     NetatmoStream stream;
     netatmo_stream_reset(&stream);
-    stream.band = 8694;
+    stream.raw_only = true;
     netatmo_stream_feed(&stream, b.data, b.bits / 8 + 1, on_frame, &sink);
     assert(sink.count == 2 && sink.first.kind == NetatmoKindOther && !sink.first.fields);
     assert(sink.first.id == 0x015a9102 && sink.last.kind == NetatmoKindBase);
     char row[800];
-    assert(netatmo_csv_row(&sink.first, "t", 0, 0, NULL, -90, row, sizeof(row)));
-    assert(strstr(row, ",Unknown,,,,,,,,,-90,869.4 MHz sync 1234 data 19015A91027DAD0000"));
-    assert(netatmo_csv_row(&sink.last, "t", 0, 0, NULL, -90, row, sizeof(row)));
-    assert(strstr(row, ",02 03 at 869.4 MHz"));
+    assert(netatmo_csv_row(&sink.first, "t", 0, 0, NULL, -90, "869.0", row, sizeof(row)));
+    assert(strstr(row, ",Unknown,,,,,,,,,-90,sync 1234 data 19015A91027DAD0000"));
+    assert(netatmo_csv_row(&sink.last, "t", 0, 0, NULL, -90, "869.4", row, sizeof(row)));
+    assert(strstr(row, ",02 03,869.4\n"));
 
     /* A row for each change, but not for another signal level, and one after 5 minutes */
     NetatmoPollRows rows = {0};
@@ -602,8 +611,9 @@ int main(void) {
     assert(r.kind == NetatmoKindIndoor && !(r.fields & NetatmoFieldCo2));
     assert(fabsf(r.temp_c - 19.0f) < 0.01f && r.humidity == 53 && r.battery_mv == 5087);
     char line[256];
-    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, line, sizeof(line)));
-    assert(!strcmp(line, "t,01123404,Indoor,19.0,53,,,,,5087,-70,-90,111B1C1D1E1F2021222324\n"));
+    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, "869.0", line, sizeof(line)));
+    assert(!strcmp(
+        line, "t,01123404,Indoor,19.0,53,,,,,5087,-70,-90,111B1C1D1E1F2021222324,869.0\n"));
     /* Another block there: not a known frame. */
     constants[26] = 0x12;
     crc = netatmo_crc16(constants, 37);
@@ -656,11 +666,11 @@ int main(void) {
     assert(r.rain_count == 290 && r.battery_mv == 2313 && r.firmware == 14 && r.link_db == -71);
     assert(!netatmo_kind_info(r.kind)->percent_known);
     assert(netatmo_reading_system(&r) == NetatmoSystemWeather);
-    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -97, line, sizeof(line)));
+    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -97, "869.0", line, sizeof(line)));
     assert(!strcmp(
         line,
         "t,01849103,Rain gauge,,,,,,,2313,-71,-97,"
-        "count 290 data 17018491037DB9090900000000000000000E000000042201B447\n"));
+        "count 290 data 17018491037DB9090900000000000000000E000000042201B447,869.0\n"));
     NetatmoPollRows rain_rows = {0};
     int rain_saved = 0;
     for(uint32_t s = 0; s < 3600; s += 13)
@@ -729,9 +739,10 @@ int main(void) {
     /* CSV lines: always 13 columns, empty where the frame has no value. */
     char row[256];
     assert(netatmo_decode_frame(co2, sizeof(co2), &r));
-    assert(netatmo_csv_row(&r, "2026-12-23 17:45:02", 785, 0, NULL, -84, row, sizeof(row)));
     assert(
-        !strcmp(row, "2026-12-23 17:45:02,01123404,Indoor,19.0,53,785,146241,,,5087,-70,-84,\n"));
+        netatmo_csv_row(&r, "2026-12-23 17:45:02", 785, 0, NULL, -84, "869.0", row, sizeof(row)));
+    assert(!strcmp(
+        row, "2026-12-23 17:45:02,01123404,Indoor,19.0,53,785,146241,,,5087,-70,-84,,869.0\n"));
     assert(netatmo_csv_date("2026-12-24.csv") == 20261224);
 
     /* CO2 samples to compare with an entered value; the clock may wrap around */
@@ -769,20 +780,20 @@ int main(void) {
     for(size_t i = 0; i < sizeof(other) / sizeof(other[0]); ++i)
         assert(netatmo_csv_date(other[i]) == 0);
     assert(netatmo_decode_frame(cold, sizeof(cold), &r));
-    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, sizeof(row)));
-    assert(!strcmp(row, "t,015A9102,Outdoor,-5.3,88,,,,,3415,-83,-90,\n"));
+    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, "869.0", row, sizeof(row)));
+    assert(!strcmp(row, "t,015A9102,Outdoor,-5.3,88,,,,,3415,-83,-90,,869.0\n"));
     assert(netatmo_decode_frame(wind, sizeof(wind), &r));
-    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, sizeof(row)));
+    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -90, "869.0", row, sizeof(row)));
     static const char wind_row[] =
         "t,015A9103,Wind,,,,,3.2,236,6166,-65,-90,data 31015A910300BF1618";
     assert(!strncmp(row, wind_row, strlen(wind_row)));
-    assert(strlen(row) == strlen(wind_row) - 18 + 2 * sizeof(wind) + 1);
-    assert(!netatmo_csv_row(&r, "t", 0, 0, NULL, -90, row, 20));
+    assert(strlen(row) == strlen(wind_row) - 18 + 2 * sizeof(wind) + 7);
+    assert(!netatmo_csv_row(&r, "t", 0, 0, NULL, -90, "869.0", row, 20));
     assert(netatmo_decode_frame(base, sizeof(base), &r));
-    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -61, row, sizeof(row)));
-    assert(!strcmp(row, "t,005A907E,Base,,,,,,,,,-61,02 03\n"));
-    assert(netatmo_csv_row(&r, "t", 0, 6409, NULL, -61, row, sizeof(row)));
-    assert(!strcmp(row, "t,005A907E,Base,,,,,,,,,-61,02 03 cycle 6.409s\n"));
+    assert(netatmo_csv_row(&r, "t", 0, 0, NULL, -61, "869.0", row, sizeof(row)));
+    assert(!strcmp(row, "t,005A907E,Base,,,,,,,,,-61,02 03,869.0\n"));
+    assert(netatmo_csv_row(&r, "t", 0, 6409, NULL, -61, "869.0", row, sizeof(row)));
+    assert(!strcmp(row, "t,005A907E,Base,,,,,,,,,-61,02 03 cycle 6.409s,869.0\n"));
     test_long_polls();
     test_heating();
 
@@ -809,7 +820,8 @@ int main(void) {
     longest[NETATMO_LEN_MAX + 1] = (uint8_t)(crc >> 8);
     longest[NETATMO_LEN_MAX + 2] = (uint8_t)crc;
     assert(netatmo_decode_frame(longest, sizeof(longest), &r) && r.kind == NetatmoKindOther);
-    assert(netatmo_csv_row(&r, "2026-12-23 17:45:02", 0, 0, NULL, -100, row, sizeof(row)));
+    assert(
+        netatmo_csv_row(&r, "2026-12-23 17:45:02", 0, 0, NULL, -100, "869.0", row, sizeof(row)));
     assert(strstr(row, ",,,,,,,,,-100,3D01") && strlen(row) > 150);
 
     /* A zero bit lost in either long run is put back. */

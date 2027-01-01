@@ -40,9 +40,11 @@
 #define NAME_PATH       APP_DATA_PATH("names.txt")
 
 /* Readings that could not be saved yet, e.g. while the file is copied over USB */
-#define CSV_WAITING_MAX 32
-#define CSV_RETRY_MS    3000
-#define CSV_LATE_MS     2000 /* tell the user from then on */
+#define CSV_WAITING_MAX   32
+#define CSV_RETRY_MS      3000
+#define CSV_LATE_MS       2000 /* tell the user from then on */
+#define CSV_SETTINGS_SIZE 96
+#define SETTLE_MS         3000 /* the user may still be going through the frequencies */
 
 /* CO2 alert levels offered in Config, in ppm */
 #define CO2_ALERT_MIN     800
@@ -147,6 +149,7 @@ typedef struct {
     NetatmoReading reading;
     int16_t rssi;
     uint32_t tick; /* when it was received */
+    uint8_t channel; /* where, in bands[] */
 } RxFrame;
 
 typedef struct {
@@ -258,6 +261,9 @@ typedef struct {
     FuriPubSubSubscription* input_subscription;
     volatile uint32_t last_input; /* any key */
 
+    char csv_settings[CSV_SETTINGS_SIZE]; /* the last row about them */
+    uint32_t csv_settings_hour; /* of that row, 0 = none yet */
+    uint32_t settings_tick; /* when the user changed one in Config */
     uint32_t csv_rows; /* written since the app started */
     CsvRow csv_waiting[CSV_WAITING_MAX]; /* oldest first */
     uint8_t csv_waiting_count;
@@ -357,6 +363,7 @@ uint32_t csv_old_files(uint8_t days, bool delete);
 void csv_start(App* app);
 void csv_stop(App* app);
 void csv_append(App* app, RxFrame* frame);
+void csv_append_settings(App* app);
 
 /* --- app_radio.c --- */
 
@@ -365,7 +372,7 @@ void csv_append(App* app, RxFrame* frame);
 typedef struct {
     uint32_t hz;
     uint8_t search; /* how many; 0 = not a search */
-    uint16_t raw_band; /* see NetatmoStream.band */
+    bool raw_only; /* see NetatmoStream */
     const char* id; /* in the config file */
     const char* name; /* MHz */
     const char* hint; /* while nothing is received; NULL if tested */

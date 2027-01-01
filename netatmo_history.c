@@ -107,7 +107,7 @@ static const char* parse_tenths(const char* text, int32_t* value, bool* found) {
     return text + 1;
 }
 
-/* A value of the last column by its name, such as "target 21.0 ".  Without the space at the
+/* A value of the "raw" column by its name, such as "target 21.0 ".  Without the space at the
  * end the line was cut off there. */
 static bool named_tenths(const char* text, const char* name, int32_t* result) {
     const char* pos = strstr(text, name);
@@ -140,6 +140,45 @@ static uint32_t parse_clock(const char* text) {
         frame[digits / 2] = digits % 2 ? frame[digits / 2] | digit : digit << 4;
     }
     return netatmo_frame_clock(frame, digits / 2);
+}
+
+/* Each has a bit; the names are those in the CSV files. */
+static const char freq_names[][6] = {
+    "869.0",
+    "869.4",
+    "869.8",
+    "916.0",
+    "916.4",
+    "916.8",
+    "922.4",
+};
+#define FREQ_COUNT (sizeof(freq_names) / sizeof(freq_names[0]))
+
+/* All frequencies in a text with one space between them */
+static uint8_t parse_freqs(const char* text) {
+    uint8_t freqs = 0;
+    for(uint8_t i = 0; i < FREQ_COUNT; ++i) {
+        if(strncmp(text, freq_names[i], 5)) continue;
+        freqs |= 1 << i;
+        text += 5;
+        if(*text == ' ') text++;
+    }
+    return freqs;
+}
+
+void netatmo_freqs_format(uint8_t freqs, char* out, size_t size) {
+    size_t used = 0;
+    if(size) out[0] = '\0';
+    for(uint8_t i = 0; i < FREQ_COUNT && used < size; ++i) {
+        if(!(freqs & 1 << i)) continue;
+        used += snprintf(&out[used], size - used, "%s%s", used ? " " : "", freq_names[i]);
+    }
+}
+
+uint8_t netatmo_record_listened(const char* line, uint32_t* time) {
+    static const char start[] = ",Radio,,,,,,,,,,listening at ";
+    if(!netatmo_record_time(line, time) || strncmp(line + 20, start, strlen(start))) return 0;
+    return parse_freqs(line + 20 + strlen(start));
 }
 
 bool netatmo_record_parse(const char* line, NetatmoRecord* record) {
@@ -190,6 +229,8 @@ bool netatmo_record_parse(const char* line, NetatmoRecord* record) {
         pos = parse_tenths(pos, &value, &found);
         if(i == 3 && pos && value < 0 && value > -2000) record->rssi = (int16_t)(value / 10);
     }
+    const char* freq = pos ? strchr(pos, ',') : NULL; /* after the raw column */
+    if(freq) record->freqs = parse_freqs(freq + 1);
     if(pos && (record->kind == NetatmoKindValve || record->kind == NetatmoKindThermostat)) {
         parse_named(record, pos, "target ", NetatmoMetricTarget);
         parse_named(record, pos, "open ", NetatmoMetricOpen);
@@ -481,6 +522,8 @@ void netatmo_report_add(NetatmoReport* report, const NetatmoRecord* record) {
         module->clock_offset = (int32_t)(record->clock - record->time);
     }
     module->records++;
+    module->freqs |= record->freqs;
+    report->freqs |= record->freqs;
     if(record->rssi &&
        (!module->strongest || record->rssi > module->strongest ||
         (record->rssi == module->strongest && record->time < module->strongest_time))) {

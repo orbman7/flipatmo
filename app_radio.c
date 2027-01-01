@@ -8,19 +8,19 @@
 const Band bands[BAND_COUNT] = {
     /* Measured on a real station.  Often given as 868.95 MHz, but the EU declarations of the
      * heating devices list 868.9 to 869.1 MHz, so it is probably 869.0. */
-    {868990000, 0, 0, "EU", "869.0", NULL},
+    {868990000, 0, false, "EU", "869.0", NULL},
     /* Perhaps door and window sensors: see section 10 of docs/protocol.md.  Never tried with one. */
-    {869400000, 0, 8694, "EU 869.4", "869.4", "Door sensors: experimental"},
+    {869400000, 0, true, "EU 869.4", "869.4", "Door sensors: experimental"},
     /* Probably for pairing */
-    {869800000, 0, 8698, "EU 869.8", "869.8", "Pairing: experimental"},
-    {0, 3, 0, "EU all", "EU all", "Searching 3 frequencies"},
+    {869800000, 0, true, "EU 869.8", "869.8", "Pairing: experimental"},
+    {0, 3, false, "EU all", "EU all", "Searching 3 frequencies"},
     /* Never tried with a US station.  The FCC filings give 916.0 MHz for normal operation;
      * a weather station of 2016 pairs at 916.8 MHz. */
-    {916000000, 0, 0, "US", "916.0", "US band: experimental"},
-    {916400000, 0, 9164, "US 916.4", "916.4", "Door sensors: experimental"},
-    {916800000, 0, 9168, "US 916.8", "916.8", "Pairing: experimental"},
-    {922400000, 0, 9224, "US 922.4", "922.4", "Door sensors: experimental"},
-    {0, 4, 0, "US all", "US all", "Searching 4 frequencies"},
+    {916000000, 0, false, "US", "916.0", "US band: experimental"},
+    {916400000, 0, true, "US 916.4", "916.4", "Door sensors: experimental"},
+    {916800000, 0, true, "US 916.8", "916.8", "Pairing: experimental"},
+    {922400000, 0, true, "US 922.4", "922.4", "Door sensors: experimental"},
+    {0, 4, false, "US all", "US all", "Searching 4 frequencies"},
 };
 
 /* A search stays for a whole cycle of a heating system (10.8 s) where those and weather
@@ -151,7 +151,7 @@ static void radio_configure(App* app, uint8_t channel) {
     /* Resets the chip first, so any previous state (even sleep) is fine. */
     furi_hal_subghz_load_custom_preset(netatmo_radio_preset);
     const uint32_t frequency = bands[channel].hz;
-    app->stream.band = bands[channel].raw_band;
+    app->stream.raw_only = bands[channel].raw_only;
     furi_hal_subghz_set_frequency_and_path(frequency);
     FURI_LOG_I(TAG, "tuned to %lu Hz", (unsigned long)frequency);
     radio_restart_rx(app);
@@ -161,7 +161,12 @@ static void radio_configure(App* app, uint8_t channel) {
  * overflows after about 5 ms. */
 static void on_frame(const NetatmoReading* reading, void* context) {
     App* app = context;
-    RxFrame frame = {.reading = *reading, .rssi = -200, .tick = furi_get_tick()};
+    RxFrame frame = {
+        .reading = *reading,
+        .rssi = -200,
+        .tick = furi_get_tick(),
+        .channel = app->channel,
+    };
     /* The burst may just have ended, so use the strongest recent sample. */
     for(int i = 0; i < RSSI_HISTORY; ++i) {
         if(app->rssi_history[i] > frame.rssi) frame.rssi = app->rssi_history[i];
@@ -184,7 +189,7 @@ static int32_t rx_thread_callback(void* context) {
         const bool retune = app->retune;
         if(retune) app->retune = false; /* before the band is read: it may change again */
         const uint8_t band = app->band;
-        const uint32_t stay = bands[app->channel].raw_band ? SEARCH_RAW_MS : SEARCH_MS;
+        const uint32_t stay = bands[app->channel].raw_only ? SEARCH_RAW_MS : SEARCH_MS;
         if(retune || (bands[band].search && now - tuned >= stay)) {
             radio_configure(app, next_channel(band, retune ? band : app->channel));
             last_data = tuned = now;

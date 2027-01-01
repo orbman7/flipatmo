@@ -3,6 +3,7 @@ Unreleased:
 - Warnings on the base station's screens: low battery, lost frames and modules that do not answer.
 - Clearer symbols for signal and averages; unhealthy indoor humidity is highlighted.
 - More frequencies and a search through them (experimental), to record unknown devices.
+  CSV files and history report tell which frequencies were used.
 - Thermostats (experimental): room temperature and demand for heat, and the right target.
 - Wind gauges: the whole frame is saved, to find out how gusts are sent.
 

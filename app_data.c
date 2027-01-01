@@ -21,7 +21,10 @@ static bool data_delete(App* app, uint8_t days) {
     }
     app->co2_cal_count = kept;
     update_all_co2(app);
-    if(days == DATA_ALL && !failed) app->csv_rows = 0;
+    if(days == DATA_ALL && !failed) {
+        app->csv_rows = 0;
+        app->csv_settings_hour = 0;
+    }
     furi_mutex_release(app->mutex);
     const bool saved = kept == count || co2_cal_save(app);
     FURI_LOG_I(

@@ -200,21 +200,23 @@ without any recent one, the screensaver ends.
 ### Saved readings
 
 Each reading is a row in the CSV file of the day, in `/ext/apps_data/flipatmo/` on the SD
-card. The first line of the file names the columns. Some devices send too often to save
-everything:
+card. The first line of the file names the columns; the last one is the frequency in MHz. Some
+devices send too often to save everything:
 
 - **Valves, thermostats and rain gauges**: changes only, but at least one row every 5 minutes. The
-  last column has target, opening, demand or count, and the whole frame.
+  `raw` column has target, opening, demand or count, and the whole frame.
 - **Wind gauges**: every reading, with the whole frame, as it is not known yet how gusts are sent.
-- **Base stations**: a row every 10 minutes, or sooner after missed polls, with a last column
+- **Base stations**: a row every 10 minutes, or sooner after missed polls, with a `raw` column
   such as `02 03 cycle 6.409s M>B 02:12 of 94 B>M 02:3/80 03:0/85`. Its modules are 02 and 03,
   the last two digits of their IDs. It polls every 6.409 seconds (heating systems: about 10.76).
   Since the last row, it did not hear module 02 in 12 of 94 polls (`M>B`, module to base), and
   module 02 had not heard the base in 3 of 80 frames (`B>M`). `value` and `data` are other
   content of the polls, mostly of unknown meaning.
 - **At the research frequencies**, such as 869.4 MHz: a row for each frame that differs from the
-  last one of that device, and at least one every 5 minutes. The last column has the frequency, the
-  sync word and the whole frame.
+  last one of that device, and at least one every 5 minutes. The `raw` column has the sync word
+  and the whole frame.
+- **Settings that decide what is saved**: a row of type `Radio` without an ID when the app starts,
+  every hour and after a change, such as `listening at 869.0 MHz; bases hidden; 2 blocked`.
 
 ### Trends and history
 
@@ -228,10 +230,11 @@ The trends of a **base station** show how reliable its links are: for each modul
 missed answers, both directions together, with the average and the highest share. For a heating
 system, the average demand for heat comes first. Right shows more modules.
 
-The **history report** covers the period chosen in Config, one year at most. It starts with an overview; Up/Down
-changes the device and Right/Left the page: records and strongest signal, then the highest,
-average and lowest value of each kind and when they were received, missed answers, and the CO2
-calibration.
+The **history report** covers the period chosen in Config, one year at most. It starts with an overview,
+which also tells the frequencies listened to. Up/Down changes the device and Right/Left the page:
+records, the frequencies it was heard on and the strongest signal, then the highest, average and
+lowest value of each kind and when they were received, missed answers, and the CO2 calibration.
+Frequencies are not known from files of older versions.
 
 Missed answers come from the rows of the base station, so they are not recorded with *Hide
 bases* or while only a single module is shown.

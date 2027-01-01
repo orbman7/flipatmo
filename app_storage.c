@@ -496,9 +496,9 @@ static int32_t csv_thread_callback(void* context) {
 
             furi_mutex_acquire(app->mutex, FuriWaitForever);
             csv_drop(app, 0);
-            app->csv_rows++;
+            if(row.id) app->csv_rows++; /* the count is about frames */
             furi_mutex_release(app->mutex);
-            if(row.id == app->trend_id) app->trend_dirty = true;
+            if(row.id && row.id == app->trend_id) app->trend_dirty = true;
         }
         if(running) furi_thread_flags_wait(1, FuriFlagWaitAny, CSV_RETRY_MS);
     } while(running);
@@ -524,6 +524,71 @@ void csv_stop(App* app) {
         csv_drop(app, 0);
 }
 
+/* Sets the time of a row, also as text for its first column. */
+static void csv_row_time(CsvRow* row, char* out, size_t size) {
+    row->tick = furi_get_tick();
+    furi_hal_rtc_get_datetime(&row->time);
+    snprintf(
+        out,
+        size,
+        "%04u-%02u-%02u %02u:%02u:%02u",
+        (unsigned)row->time.year,
+        (unsigned)row->time.month,
+        (unsigned)row->time.day,
+        (unsigned)row->time.hour,
+        (unsigned)row->time.minute,
+        (unsigned)row->time.second);
+}
+
+static void csv_queue(App* app, const CsvRow* row) {
+    furi_mutex_acquire(app->mutex, FuriWaitForever);
+    /* Full: give up the oldest, except the first one, which is being saved. */
+    if(app->csv_waiting_count == CSV_WAITING_MAX) csv_drop(app, 1);
+    app->csv_waiting[app->csv_waiting_count++] = *row;
+    furi_mutex_release(app->mutex);
+    csv_wake(app);
+}
+
+/* The settings that decide what is saved.  No commas: they separate the columns. */
+static void csv_settings_text(const App* app, char* out, size_t size) {
+    const uint8_t band = app->band;
+    const uint8_t count = bands[band].search;
+    size_t used = snprintf(out, size, "listening at ");
+    for(uint8_t i = band - count; i < band + !count; ++i)
+        used += snprintf(&out[used], size - used, "%s ", bands[i].name);
+    used += snprintf(&out[used], size - used, "MHz");
+    if(app->only) {
+        used += snprintf(&out[used], size - used, "; only %08lX", (unsigned long)app->only);
+    }
+    if(app->hide_bases) used += snprintf(&out[used], size - used, "; bases hidden");
+    uint8_t blocked = 0;
+    for(uint8_t i = 0; i < BLOCK_MAX; ++i)
+        blocked += app->blocked[i] != 0;
+    if(blocked) snprintf(&out[used], size - used, "; %u blocked", blocked);
+}
+
+/* Called regularly: a row with these settings at the start of the app, of each hour and after a
+ * change.  Without it, a file cannot tell silence from something that was not listened to or
+ * not saved.  It has no ID, so it does not count as a device. */
+void csv_append_settings(App* app) {
+    if(!app->radio_ok) return;
+    const uint32_t hour = furi_hal_rtc_get_timestamp() / 3600;
+    char text[CSV_SETTINGS_SIZE];
+    csv_settings_text(app, text, sizeof(text));
+    if(hour == app->csv_settings_hour && !strcmp(text, app->csv_settings)) return;
+    if(furi_get_tick() - app->settings_tick < SETTLE_MS) return;
+    strlcpy(app->csv_settings, text, sizeof(app->csv_settings));
+    app->csv_settings_hour = hour;
+
+    CsvRow row = {0};
+    char time[32];
+    csv_row_time(&row, time, sizeof(time));
+    char line[CSV_SETTINGS_SIZE + 64];
+    snprintf(line, sizeof(line), "%s,,Radio,,,,,,,,,,%s,\n", time, text);
+    row.line = strdup(line);
+    csv_queue(app, &row);
+}
+
 /* Add a full or undocumented frame, or now and then a base station, heating module or rain gauge, to today's CSV
  * file. */
 void csv_append(App* app, RxFrame* frame) {
@@ -536,40 +601,26 @@ void csv_append(App* app, RxFrame* frame) {
         reading->kind == NetatmoKindRain ||
         netatmo_reading_system(reading) == NetatmoSystemHeating) {
         if(!heating_row_due(app, reading)) return;
-    } else if(reading->band) {
+    } else if(reading->raw_only) {
         if(!raw_row_due(app, reading)) return;
     } else if(!(reading->fields & NetatmoFieldBattery) && reading->kind != NetatmoKindOther) {
         return;
     }
 
-    CsvRow row = {.id = reading->id, .tick = furi_get_tick()};
-    furi_hal_rtc_get_datetime(&row.time);
+    CsvRow row = {.id = reading->id};
     char time[32];
-    snprintf(
-        time,
-        sizeof(time),
-        "%04u-%02u-%02u %02u:%02u:%02u",
-        (unsigned)row.time.year,
-        (unsigned)row.time.month,
-        (unsigned)row.time.day,
-        (unsigned)row.time.hour,
-        (unsigned)row.time.minute,
-        (unsigned)row.time.second);
+    csv_row_time(&row, time, sizeof(time));
 
     uint16_t ppm = 0;
     const NetatmoCo2Cal* cal = calibration_find(app, reading->id);
     if(cal && (reading->fields & NetatmoFieldCo2)) ppm = netatmo_co2_ppm(cal, reading->co2_raw);
     const size_t size = 800;
     char* line = malloc(size); /* too large for the stack */
-    bool ok = netatmo_csv_row(reading, time, ppm, cycle_ms, &counts, frame->rssi, line, size);
-    if(ok) row.line = strdup(line);
+    bool ok = netatmo_csv_row(
+        reading, time, ppm, cycle_ms, &counts, frame->rssi, bands[frame->channel].name, line, size);
+    if(ok) {
+        row.line = strdup(line);
+        csv_queue(app, &row);
+    }
     free(line);
-    if(!ok) return;
-
-    furi_mutex_acquire(app->mutex, FuriWaitForever);
-    /* Full: give up the oldest, except the first one, which is being saved. */
-    if(app->csv_waiting_count == CSV_WAITING_MAX) csv_drop(app, 1);
-    app->csv_waiting[app->csv_waiting_count++] = row;
-    furi_mutex_release(app->mutex);
-    csv_wake(app);
 }

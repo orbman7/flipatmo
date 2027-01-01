@@ -107,7 +107,8 @@ int main(int argc, char** argv) {
         .battery_mv = 5300,
         .fields = NetatmoFieldTemp | NetatmoFieldHumidity | NetatmoFieldBattery};
     char row[256];
-    assert(netatmo_csv_row(&reading, "2028-02-29 12:00:00", 0, 0, NULL, -70, row, sizeof(row)));
+    assert(netatmo_csv_row(
+        &reading, "2028-02-29 12:00:00", 0, 0, NULL, -70, "869.0", row, sizeof(row)));
     assert(netatmo_record_parse(row, &r) && r.kind == NetatmoKindOutdoor && r.metrics == 5);
     assert(r.value[NetatmoMetricTemp] == -123 && r.value[NetatmoMetricHumidity] == 1000);
     assert(netatmo_record_parse("2028-02-29 12:00:00,0012347E,Base,,,,,,,,,-61,02 03", &r));
@@ -128,7 +129,7 @@ int main(int argc, char** argv) {
     NetatmoReading base = {.id = 0x0012347E, .kind = NetatmoKindBase, .link_count = 1};
     char base_row[256];
     assert(netatmo_csv_row(
-        &base, "2028-02-29 12:00:00", 0, 10060, NULL, -61, base_row, sizeof(base_row)));
+        &base, "2028-02-29 12:00:00", 0, 10060, NULL, -61, "869.0", base_row, sizeof(base_row)));
     assert(netatmo_record_parse(base_row, &r) && r.cycle_ms == 10060);
 
     /* What a base and its modules did not hear.  Another station does not count. */
@@ -162,6 +163,7 @@ int main(int argc, char** argv) {
         "2026-12-24 00:01:41",
         "2026-12-24 00:01:41,",
         "2026-12-24 00:01:41,0112",
+        "2026-12-24 00:01:41,,Radio,,,,,,,,,,listening at 869.0 MHz,\n", /* not a device */
         "2026-12-24 00:01:41,01123403,Indoor",
         "2026-12-24 00:01:41,01123403,Indoor,19.0,5",
         "2026-13-24 00:01:41,01123403,Indoor,19.0,50,,,,,",
@@ -173,6 +175,33 @@ int main(int argc, char** argv) {
         "2026-12-24 00:01:41,01123403,Indoor,99999999999,50,,,,,"};
     for(size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i)
         assert(!netatmo_record_parse(bad[i], &r));
+
+    /* Frequencies; older files have none. */
+    char freqs[48];
+    netatmo_freqs_format(0x7f, freqs, sizeof(freqs));
+    assert(!strcmp(freqs, "869.0 869.4 869.8 916.0 916.4 916.8 922.4"));
+    netatmo_freqs_format(0, freqs, sizeof(freqs));
+    assert(!freqs[0]);
+    static const char radio[] = "2026-12-24 00:01:41,,Radio,,,,,,,,,,listening at ";
+    char settings[120];
+    uint32_t when;
+    snprintf(settings, sizeof(settings), "%s869.0 869.4 869.8 MHz; bases hidden,", radio);
+    assert(netatmo_record_listened(settings, &when) == 7 && !netatmo_record_parse(settings, &r));
+    assert(when == netatmo_time(2026, 12, 24, 0, 1, 41));
+    snprintf(settings, sizeof(settings), "%s922.4 MHz,", radio);
+    assert(netatmo_record_listened(settings, &when) == 0x40);
+    assert(!netatmo_record_listened(NETATMO_CSV_HEADER, &when));
+    assert(
+        !netatmo_record_listened("2026-12-24 00:01:41,01123403,Indoor,1.0,60,,,,,1,,1,", &when));
+    static NetatmoReport heard;
+    add_to_report("2026-12-24 00:01:41,01123403,Indoor,1.0,60,,,,,1,,-1,", &heard);
+    assert(heard.count == 1 && !heard.modules[0].freqs && !heard.freqs);
+    add_to_report("2026-12-24 00:02:41,01123403,Indoor,1.0,60,,,,,1,,-1,,869.0", &heard);
+    add_to_report(
+        "2026-12-24 00:03:41,01123403,Unknown,,,,,,,,,-1,sync 1234 data 00,869.8", &heard);
+    add_to_report("2026-12-24 00:04:41,0012347E,Base,,,,,,,,,-1,02 03 cycle 6.409s,869.0", &heard);
+    assert(heard.count == 2 && heard.modules[0].freqs == 1 && heard.modules[1].freqs == 5);
+    assert(heard.freqs == 5 && heard.modules[0].cycle_ms == 6409);
 
     /* The current calibration wins; without one, the saved ppm stays. */
     NetatmoCo2Cal cal = {.id = 0x01123403, .raw = 150000, .ppm = 800};

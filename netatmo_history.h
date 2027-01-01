@@ -28,10 +28,11 @@ typedef struct {
     int32_t value[NetatmoMetricCount];
     uint32_t co2_raw; /* 0 = none */
     int16_t rssi; /* dBm at the Flipper, 0 = unknown */
+    uint8_t freqs; /* where it was received, see netatmo_freqs_format(); 0 = unknown */
     uint8_t demand; /* for heat, %, or NETATMO_DEMAND_UNKNOWN */
     uint32_t clock; /* time in the frame of a heating module, 0 = none */
     uint32_t cycle_ms; /* base station: time between its polls, 0 = unknown */
-    const char* links; /* base station: last column of the parsed line, or NULL */
+    const char* links; /* base station: "raw" column of the parsed line, or NULL */
 } NetatmoRecord;
 
 uint32_t netatmo_time(int year, int month, int day, int hour, int minute, int second);
@@ -42,10 +43,14 @@ void netatmo_time_pretty(uint32_t time, bool year, char* out, size_t size);
 
 /* "2026-12-24 08:15:30,...": only the time.  False if the line starts otherwise. */
 bool netatmo_record_time(const char* line, uint32_t* time);
-/* Parse one line; of the last column only some values and the clock of a heating module and, for a base
+/* Parse one line; of the "raw" column only some values and the clock of a heating module and, for a base
  * station, the cycle and links are used; links points into the line.  False for the header,
  * incomplete and damaged lines. */
 bool netatmo_record_parse(const char* line, NetatmoRecord* record);
+/* The frequencies in a row about the settings, 0 for any other line.  Also gives its time. */
+uint8_t netatmo_record_listened(const char* line, uint32_t* time);
+/* A bit mask of frequencies as text: "869.0 869.4" */
+void netatmo_freqs_format(uint8_t freqs, char* out, size_t size);
 /* Work out CO2 with the current calibration, so that values from before and after
  * a new calibration can be compared.  Without one, the saved ppm stays. */
 void netatmo_record_calibrate(NetatmoRecord* record, const NetatmoCo2Cal* cals, uint8_t count);
@@ -104,6 +109,7 @@ typedef struct {
     uint32_t last;
     uint32_t records;
     int16_t strongest; /* dBm, 0 = unknown */
+    uint8_t freqs; /* where it was heard; not known from files of older versions */
     uint32_t strongest_time;
     uint32_t cycle_ms; /* the shortest, as others can be a multiple of it; 0 = unknown */
     uint32_t clock_time; /* latest record with a clock, 0 = none */
@@ -118,6 +124,7 @@ typedef struct {
     NetatmoReportModule modules[NETATMO_REPORT_MAX]; /* by ID, in the end by station */
     uint8_t count;
     bool full; /* there were more modules */
+    uint8_t freqs; /* listened to */
 } NetatmoReport;
 
 /* About all devices of a finished report together */

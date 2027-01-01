@@ -51,6 +51,18 @@ static bool report_has_page(const NetatmoReportModule* module, uint8_t page) {
     return module->stats[page - ReportPageMetric].count > 0;
 }
 
+/* Nothing if they are not known */
+static void draw_report_freqs(Canvas* canvas, uint8_t freqs, uint8_t y) {
+    if(!freqs) return;
+    char names[48];
+    char line[56];
+    netatmo_freqs_format(freqs, names, sizeof(names));
+    snprintf(line, sizeof(line), "At %s MHz", names);
+    /* All four of the US leave no room for the unit. */
+    if(canvas_string_width(canvas, line) > 124) snprintf(line, sizeof(line), "At %s", names);
+    canvas_draw_str(canvas, 2, y, line);
+}
+
 static void draw_report_overview(Canvas* canvas, const App* app) {
     const NetatmoOverview* all = &app->report_overview;
     char line[40];
@@ -63,12 +75,12 @@ static void draw_report_overview(Canvas* canvas, const App* app) {
     }
     draw_bar(canvas, "History", line, false);
 
-    canvas_draw_str(canvas, 2, 19, "From");
+    canvas_draw_str(canvas, 2, 18, "From");
     netatmo_time_pretty(all->first, true, time, sizeof(time));
-    canvas_draw_str(canvas, 30, 19, time);
-    canvas_draw_str(canvas, 2, 29, "To");
+    canvas_draw_str(canvas, 30, 18, time);
+    canvas_draw_str(canvas, 2, 27, "To");
     netatmo_time_pretty(all->last, true, time, sizeof(time));
-    canvas_draw_str(canvas, 30, 29, time);
+    canvas_draw_str(canvas, 30, 27, time);
     int length =
         snprintf(line, sizeof(line), "%u module%s", all->modules, all->modules == 1 ? "" : "s");
     if(all->bases) {
@@ -82,7 +94,7 @@ static void draw_report_overview(Canvas* canvas, const App* app) {
     if(all->unknown) {
         snprintf(line + length, sizeof(line) - length, ", %u other", all->unknown);
     }
-    canvas_draw_str(canvas, 2, 41, line);
+    canvas_draw_str(canvas, 2, 36, line);
     uint8_t blocked = 0;
     for(uint8_t i = 0; i < BLOCK_MAX; ++i) {
         if(app->blocked[i]) blocked++;
@@ -95,29 +107,31 @@ static void draw_report_overview(Canvas* canvas, const App* app) {
     } else {
         snprintf(line, sizeof(line), "Blocked devices: %u", blocked);
     }
-    draw_fitted(canvas, 2, 51, 124, line);
+    draw_fitted(canvas, 2, 45, 124, line);
     snprintf(line, sizeof(line), "%lu records", (unsigned long)all->records);
-    canvas_draw_str(canvas, 2, 60, line);
+    canvas_draw_str(canvas, 2, 54, line);
+    draw_report_freqs(canvas, app->report->freqs, 63);
     /* More below */
     for(uint8_t i = 0; i < 4; ++i)
-        canvas_draw_line(canvas, 120 - i, 60 - i, 120 + i, 60 - i);
+        canvas_draw_line(canvas, 120 - i, 53 - i, 120 + i, 53 - i);
 }
 
 static void draw_report_summary(Canvas* canvas, const NetatmoReportModule* module) {
     char line[40];
     char time[24];
-    canvas_draw_str(canvas, 2, 20, "First");
+    canvas_draw_str(canvas, 2, 18, "First");
     netatmo_time_pretty(module->first, true, time, sizeof(time));
-    canvas_draw_str(canvas, 30, 20, time);
-    canvas_draw_str(canvas, 2, 31, "Last");
+    canvas_draw_str(canvas, 30, 18, time);
+    canvas_draw_str(canvas, 2, 27, "Last");
     netatmo_time_pretty(module->last, true, time, sizeof(time));
-    canvas_draw_str(canvas, 30, 31, time);
+    canvas_draw_str(canvas, 30, 27, time);
     snprintf(line, sizeof(line), "%lu records", (unsigned long)module->records);
-    canvas_draw_str(canvas, 2, 42, line);
+    canvas_draw_str(canvas, 2, 36, line);
+    draw_report_freqs(canvas, module->freqs, 45);
     const uint8_t free_width = 120 - canvas_string_width(canvas, line);
     for(uint8_t i = 0; i < NetatmoMetricCount; ++i) {
         if(!module->stats[i].count) continue;
-        canvas_draw_str_aligned(canvas, 126, 42, AlignRight, AlignBottom, "Values >");
+        canvas_draw_str_aligned(canvas, 126, 36, AlignRight, AlignBottom, "Values >");
         break;
     }
     if(module->cycle_ms) {
@@ -135,7 +149,7 @@ static void draw_report_summary(Canvas* canvas, const NetatmoReportModule* modul
             report_has_page(module, ReportPageLink) ? " >" : "");
         const char* text = line;
         if(canvas_string_width(canvas, text) > free_width) text += strlen(name);
-        canvas_draw_str_aligned(canvas, 126, 42, AlignRight, AlignBottom, text);
+        canvas_draw_str_aligned(canvas, 126, 36, AlignRight, AlignBottom, text);
     }
     if(module->clock_time) { /* the strongest signal then needs to fit in one line */
         char offset[12];
@@ -145,14 +159,14 @@ static void draw_report_summary(Canvas* canvas, const NetatmoReportModule* modul
         if(!module->strongest) return;
         netatmo_time_pretty(module->strongest_time, false, time, sizeof(time));
         snprintf(line, sizeof(line), "%d dBm", module->strongest);
-        draw_wireless(canvas, 2, 46);
-        canvas_draw_str(canvas, 29, 53, line);
-        canvas_draw_str_aligned(canvas, 126, 53, AlignRight, AlignBottom, time);
-        draw_tiny(canvas, 15, 53, AlignLeft, "max");
+        draw_wireless(canvas, 2, 47);
+        canvas_draw_str(canvas, 29, 54, line);
+        canvas_draw_str_aligned(canvas, 126, 54, AlignRight, AlignBottom, time);
+        draw_tiny(canvas, 15, 54, AlignLeft, "max");
         return;
     }
     if(!module->strongest) return;
-    canvas_draw_str(canvas, 2, 53, "Strongest signal (closest):");
+    canvas_draw_str(canvas, 2, 54, "Strongest signal (closest):");
     netatmo_time_pretty(module->strongest_time, false, time, sizeof(time));
     snprintf(line, sizeof(line), "%d dBm,  %s", module->strongest, time);
     draw_wireless(canvas, 2, 56);

@@ -7,8 +7,12 @@
 static void report_line(const char* line, void* context) {
     App* app = context;
     NetatmoRecord record;
-    if(!netatmo_record_parse(line, &record) || !is_shown(app, record.id)) return;
-    if(record.time < app->report_start) return;
+    if(!netatmo_record_parse(line, &record)) {
+        const uint8_t freqs = netatmo_record_listened(line, &record.time);
+        if(record.time >= app->report_start) app->report->freqs |= freqs;
+        return;
+    }
+    if(!is_shown(app, record.id) || record.time < app->report_start) return;
     netatmo_record_calibrate(&record, app->history_cal, app->history_cal_count);
     netatmo_report_add(app->report, &record);
 }
