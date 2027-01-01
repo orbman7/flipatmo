@@ -6,9 +6,10 @@ An unofficial **Flipper Zero** app that receives the modules of a **Netatmo** we
 heating system with the Flipper's internal radio, without the internet, an account or extra
 hardware. It only listens and never transmits.
 
-**The goal** is to cover all Netatmo products that use the 868 MHz radio (916 MHz in the US). Next are
-door and window sensors and the indoor camera. Products with only Wi-Fi, Bluetooth or Zigbee cannot
-be received, such as smoke alarms, sirens and doorbells.
+**The goal** is to cover all Netatmo products that the Flipper's internal radio can receive. All known
+ones use 868 MHz (916 MHz in the US), but others are welcome too. Next are door and window sensors
+and the indoor camera. Products with only Wi-Fi, Bluetooth or Zigbee cannot be received, such as
+smoke alarms, sirens and doorbells.
 
 <img src="screenshots/ss0.png" width="256" alt="List of the devices">
 <img src="screenshots/ss1.png" width="256" alt="Details of a module">
