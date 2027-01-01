@@ -13,7 +13,7 @@ Each statement has a mark for how sure it is:
 - **[C]** certain: measured or decoded many times, or compared with Netatmo's own values
 - **[L]** likely: several facts agree
 - **[G]** guess: a single hint
-- **[P]** published by others, not checked here (see [Sources](#11-sources))
+- **[P]** published by others, not checked here (see [Sources](#12-sources))
 
 Most of it comes from one weather station (base hardware v5, firmware 300; one outdoor and two
 indoor modules with firmware 53; Europe, bought in 2022), recorded with a Flipper Zero in December
@@ -23,8 +23,8 @@ IDs in the examples are invented.
 Contents: [1 Overview](#1-overview) · [2 Radio](#2-radio-layer) · [3 Frame](#3-frame) ·
 [4 Addresses](#4-addresses) · [5 Timing](#5-timing) · [6 Weather](#6-weather-frames) ·
 [7 Heating](#7-heating-frames) · [8 Values](#8-from-raw-values-to-readings) ·
-[9 Receiver](#9-writing-a-receiver) · [10 Open questions](#10-open-questions) ·
-[11 Sources](#11-sources) · [12 Test frames](#12-test-frames)
+[9 Receiver](#9-writing-a-receiver) · [10 Related products](#10-related-products) ·
+[11 Open questions](#11-open-questions) · [12 Sources](#12-sources) · [13 Test frames](#13-test-frames)
 
 ## 1. Overview
 
@@ -263,7 +263,8 @@ length that is fixed for each type. The rain gauge has the same first 21 bytes a
 **Constants of indoor modules.** Read as 32, 32 and 16 bits, two modules had about 164000 and 171000,
 twice about 18.17 million (3000 apart), and 10051 and 10040. They never change and are not the serial number. The first is about as
 large as raw CO2 values and the third close to 10000, so perhaps they are calibration data of the CO2
-sensor. [G] The outdoor module never sends them.
+sensor. [G] But the first is not simply the offset of the raw value: the module where it is 7000 higher has a raw value about 10000
+lower at the same CO2. [C] The outdoor module never sends them.
 
 **Outdoor or indoor?** The frame does not say. Two cells or four can be told apart by the voltage (limit
 here: 3.5 V). Only the first outdoor module (2012) has four cells. CO2 or constants mean indoor.
@@ -288,8 +289,7 @@ speed     = sqrt(a² + b²) * 0.05 km/h
 direction = atan2(b, a) + 315°, modulo 360°
 ```
 
-How gusts are sent is not known. Netatmo showed gusts of 11 km/h at that time, but the raw frames were not saved. Perhaps one number of
-each pair is the average and the other the gust. [G]
+How gusts are sent is not known. Perhaps one number of each pair is the average and the other the gust. [G]
 
 ### Rain gauge, `17`
 
@@ -447,7 +447,11 @@ After the usual pairs, a heating base can send data to its devices:
 5. Data frames have long runs of zeros, where receivers lose a bit. If the CRC fails, insert a single zero into
    each long run and test again.
 6. Keep automatic frequency correction off, as these runs pull it away.
-7. With the cycle known, a receiver can sleep between the slots, and longer gaps can be recognised as lost frames.
+7. Beware of shifted copies. A receiver that accepts any sync word can start a frame some bits too early or too late. The
+   length is then wrong and noise follows the real frame, but about one in 65536 passes the CRC. Five "unknown devices" here
+   were such copies of known ones. [C] Signs of one bit too late: length `0C` or `14` (twice `06` and `0A`), and `FB` where `7D`
+   should be. Shift the frame by one to seven bits and test the CRC again before looking for a new device.
+8. With the cycle known, a receiver can sleep between the slots, and longer gaps can be recognised as lost frames.
 
 CC1101 registers that work are in [`app_radio.c`](../app_radio.c), the decoder in
 [`netatmo_protocol.c`](../netatmo_protocol.c). The latter has no Flipper code and also runs on a PC.
@@ -460,33 +464,9 @@ rtl_433 -f 868.95M -s 1024k -R 0 -X 'n=netatmo,m=FSK_PCM,s=10,l=10,r=800,preambl
 
 (From the example in rtl_433, with 10 µs for 100 kbit/s; not tried here.)
 
-## 10. Open questions
+## 10. Related products
 
-| Question | What would help |
-| --- | --- |
-| What the rain gauge counts, and when it goes back to 0 | frames during and after rain, together with the rain per hour and day in Netatmo's app |
-| Wind gusts, wind constants | raw frames of a real gauge with Netatmo's values |
-| Valve and thermostat values | frames of a known device while its target changes and while it heats |
-| Number sent to all valves (`15`) | recording for a day to see when it jumps, or the boiler settings in the Netatmo app of such a system |
-| Byte 5 (`7D` or `00`), bytes 9-16, 18-21 | frames of other models and firmware versions |
-| Why do some bases send `AA` and others levels in dB? | polls of more bases with known age and firmware |
-| Command `27` | polls and valve frames from before and after it, with other values than 36 |
-| Constants of indoor modules | more modules, with their serial numbers and CO2 offsets |
-| Origin of sync word and station byte | both for more stations, with their MAC addresses |
-| Pairing: frames, and the frequency in Europe ([what is known](#pairing)) | recording at 869.8 MHz while adding a module, changing batteries or restarting the base |
-| Module without base, firmware updates | recording with the base unplugged, or during an update |
-| US station in practice | any recording |
-| Outdoor module of 2012 with four cells | any recording |
-| Signals at +115 kHz seen by an rtl_433 user | a recording over a wider band |
-| Door and window sensors: this protocol? Which channel? | recording near a known one while it is opened, at 869.0, 869.4 and 869.8 MHz (US: 916.0, 916.4 and 922.4); Flipatmo can go through them |
-| Does the indoor camera poll its sensors like a base station? | recording near a camera that has sensors |
-
-**Shifted copies.** A receiver that accepts any sync word can start a frame some bits too early or too late. The length is then
-wrong and noise follows the real frame, but about one in 65536 passes the CRC. Five "unknown devices" here were such copies of
-known ones. [C] Usual signs of one bit too late: length `0C` or `14` (twice `06` and `0A`), and `FB` where `7D` should be.
-Shift the frame by one to seven bits and test the CRC again before looking for a new device.
-
-**Related products** that may use the same or a similar radio. None was recorded knowingly:
+Products that may use the same or a similar radio. None was recorded knowingly:
 
 | Product | Radio in Europe | |
 | --- | --- | --- |
@@ -523,7 +503,28 @@ Shift the frame by one to seven bits and test the CRC again before looking for a
 **Not the same:** wireless M-Bus of utility meters has nearly the same radio settings (868.95 MHz, 100 kbit/s, ±50 kHz),
 but another coding and checksum. Legrand and Intuis products "with Netatmo" use 2.4 GHz.
 
-## 11. Sources
+## 11. Open questions
+
+The most useful ones first:
+
+| Question | What would help |
+| --- | --- |
+| **Wind gusts:** which bytes, or are they only worked out by the base? ([wind gauge](#wind-gauge-31-p)) | raw frames in changing wind, together with speed and gust in Netatmo's app |
+| **Rain:** what is the count, and when does it go back to 0? ([rain gauge](#rain-gauge-17)) | frames during and after rain, together with the rain per hour and day in Netatmo's app |
+| **Door and window sensors:** do they use this protocol, and on which channel? Does the indoor camera poll them like a base? ([related products](#10-related-products)) | recording near a known sensor and its camera while it is opened, at 869.0, 869.4 and 869.8 MHz (US: 916.0, 916.4 and 922.4) |
+| **Valves and thermostats:** are room, target, demand and opening read correctly? ([heating](#7-heating-frames)) | frames of a known device, together with Netatmo's app, while its target changes and while it heats |
+| **Number `15`** of a heating base: the temperature of the heating water? ([poll with data](#poll-with-data)) | recording for a day, or the boiler settings in Netatmo's app of such a system |
+| **State of a valve**, byte 14: what is it, and does command `27` change it? ([valves](#radiator-valves)) | polls and valve frames from before and after the command, also with another value than 36 |
+| **CO2 without calibration:** can it be calculated from the constants of an indoor module? ([constants](#status-and-data-of-modules)) | constants of more modules, each with raw CO2 and the value in Netatmo's app at the same time |
+| **Pairing:** which frames, and is it at 869.8 MHz in Europe? ([pairing](#pairing)) | recording there while adding a module, changing its batteries or restarting the base |
+| **Sync word and station byte:** random, or made from the MAC address? Do they change after pairing again? ([addresses](#4-addresses)) | both for more stations with known MAC address, and before and after pairing |
+| **`AA` in a poll:** why do some bases send it, and others a level in dB? ([poll](#poll-of-the-base)) | polls of more bases with known age and firmware |
+| **Status bytes:** when is byte 5 not `7D`, and are the bytes that were always 0 ever used? ([status and data](#status-and-data-of-modules)) | frames of other models and firmware versions, and of a module with low batteries |
+| **Without a base:** do modules still send, and how do they find it again? ([timing](#is-data-requested)) | recording while the base is unplugged and after it is back |
+| **US:** is everything the same there? | any recording of a US station |
+| **Other related products:** does any of them use this protocol? ([related products](#10-related-products)) | recording near a known one |
+
+## 12. Sources
 
 - Own recordings, compared with Netatmo's app and data exports.
 - rtl_433: [decoder](https://github.com/merbanan/rtl_433/blob/master/src/devices/netatmo_thw.c),
@@ -570,7 +571,7 @@ but another coding and checksum. Legrand and Intuis products "with Netatmo" use 
 
 No other description of this protocol was found, and none at all for the heating devices.
 
-## 12. Test frames
+## 13. Test frames
 
 From `LEN` to CRC, all with a correct checksum.
 

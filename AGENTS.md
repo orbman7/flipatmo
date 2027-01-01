@@ -29,7 +29,7 @@ clear as possible, and always up to date:
   Correct what turned out to be wrong everywhere in the document.
 - Mark each statement with [C], [L], [G] or [P], as explained at its top, and change the mark when
   there is new evidence.
-- Review the open questions (section 10) with every new observation: add new ones, and remove those
+- Review the open questions with every new observation: add new ones, and remove those
   that are answered, obsolete, irrelevant or not helpful. An answer moves to its section.
 - Complete does not mean long: leave out unnecessary details, such as how something was found, unless
   they help to judge how sure it is.
