@@ -133,6 +133,8 @@ stations and eight heating systems): [C] for the pattern, [L] for the meaning
 - Module numbers are not always without gaps: one station has 02, 03, 04, 05 and 07. [P]
 - The number does not tell the type: 03 was an indoor module, a wind gauge and probably a
   rain gauge in different stations. In the known sets 02 is the outdoor module. [C]
+- The base probably numbers modules in the order they are added: here 03 was set up 6 minutes before 04, and that also
+  fits the different types of 03. [L]
 - **The ID is not the serial number** in Netatmo's app (`h…` outdoor, `i…` indoor), nor
   related to it or to the base's MAC address in any simple way (sums, XOR, common CRCs). [C] The base
   probably assigns the ID at pairing, so it might change after pairing again. [G]
@@ -149,6 +151,10 @@ No frame of the pairing is known, neither published nor recorded here.
 - **Steps:** started in Netatmo's app. The batteries go into the module only when the app asks for them, with the
   module near the base. To replace a module, the old one has to stay without batteries. [P] So the module
   probably calls when it gets power, and the base only listens for it after the start in the app. [G]
+- **Outdoor module of a set:** perhaps paired at the factory. The manual only says to insert its batteries, while all other
+  modules have to be added in the app. [P] Netatmo's servers have exactly the same setup time for it and its base, while
+  modules added later have their own. [C] But the first setup could also pair it without telling. [G] So to record the
+  pairing, better add or replace a module.
 - **Radio and frame:** probably as in normal use, as the same chip handles sync word, length and checksum. [G]
 - **Sync word:** a new module cannot know the one of the station, so pairing probably starts with a common one, and
   the module then receives sync word, ID and slot. [G]
@@ -548,6 +554,7 @@ The most useful ones first:
   [2015](https://fccid.io/N3A-THM01/Test-Report/Test-Report-2590205),
   [2020](https://fccid.io/N3A-THM02/Test-Report/Test-Report-5046454); all [Netatmo filings](https://fccid.io/N3A).
   Schematics and descriptions of operation are not public.
+- Netatmo's [manual of the weather station](https://static.netatmo.com/station/faq_en-US.pdf) (setup of the modules).
 - Netatmo on its protocol: [help centre](https://helpcenter.netatmo.com/hc/en-us/articles/5603907477266-How-do-the-Relay-and-the-Smart-Thermostat-communicate)
   (read only as a search result);
   [adding modules](https://helpcenter.netatmo.com/hc/en-us/articles/4403784693522-I-cannot-add-my-modules-to-my-Weather-Station)
