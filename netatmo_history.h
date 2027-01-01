@@ -94,7 +94,7 @@ int32_t netatmo_tenths_fahrenheit(int32_t celsius); /* both in tenths */
 int32_t netatmo_tenths_round(int32_t tenths); /* to a whole number */
 int32_t netatmo_stats_average(const NetatmoStats* stats); /* 0 without values */
 
-#define NETATMO_REPORT_MAX 32
+#define NETATMO_REPORT_MAX 48 /* each takes about 0.3 KB */
 
 /* What was not heard, out of how many */
 typedef struct {
