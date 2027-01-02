@@ -185,6 +185,9 @@ Weather station, measured over 40 minutes with 1 ms resolution: [C]
   cycle is the same since the first generation and in the US. [P] It lasted 2.4 ms there, about twice as long
   as a poll here; the reason is unknown.
 - Every module sends in every cycle. In its data cycle, the data frame replaces the status.
+- **The base sometimes skips a poll,** here 9 times in 24.5 hours. All modules then reported the same missed poll, and the
+  Flipper heard too few polls each time as well, but only in 1 of 10 other periods. The modules answered in their slots
+  anyway. [L] The reason is unknown.
 - **Heating:** the cycle is about 10.76 s: 10.757 s in two systems, 10.760 s in a third. [C] Devices answer in the
   order of their numbers, module 02 about 0.7 s after the poll, as here (CSV times with 1 s resolution). [L]
 
@@ -209,7 +212,7 @@ No sign of it. [L]
 - No other transmission at a fixed time in the cycle was found, so no visible confirmation.
 - After 4 data frames that the base probably missed, there was no repeat, only the next regular one.
 
-What modules do while the base is off was not tested.
+Modules also answer when a poll is missing. What they do while the base is off for longer was not tested.
 
 ## 6. Weather frames
 
@@ -526,7 +529,7 @@ The most useful ones first:
 | **Sync word and station byte:** random, or made from the MAC address? Do they change after pairing again? ([addresses](#4-addresses)) | both for more stations with known MAC address, and before and after pairing |
 | **`AA` in a poll:** why do some bases send it, and others a level in dB? ([poll](#poll-of-the-base)) | polls of more bases with known age and firmware |
 | **Status bytes:** when is byte 5 not `7D`, and are the bytes that were always 0 ever used? ([status and data](#status-and-data-of-modules)) | frames of other models and firmware versions, and of a module with low batteries |
-| **Without a base:** do modules still send, and how do they find it again? ([timing](#is-data-requested)) | recording while the base is unplugged and after it is back |
+| **Without a base:** how long do modules go on sending, and how do they find it again? ([timing](#is-data-requested)) | recording while the base is unplugged and after it is back |
 | **US:** is everything the same there? | any recording of a US station |
 | **Other related products:** does any of them use this protocol? ([related products](#10-related-products)) | recording near a known one |
 
