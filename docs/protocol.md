@@ -185,7 +185,7 @@ Weather station, measured over 40 minutes with 1 ms resolution: [C]
   cycle is the same since the first generation and in the US. [P] It lasted 2.4 ms there, about twice as long
   as a poll here; the reason is unknown.
 - Every module sends in every cycle. In its data cycle, the data frame replaces the status.
-- **The base sometimes skips a poll,** here 9 times in 24.5 hours. All modules then reported the same missed poll, and the
+- **The base sometimes skips a poll,** here 10 times in 25 hours. All modules then reported the same missed poll, and the
   Flipper heard too few polls each time as well, but only in 1 of 10 other periods. The modules answered in their slots
   anyway. [L] The reason is unknown.
 - **Heating:** the cycle is about 10.76 s: 10.757 s in two systems, 10.760 s in a third. [C] Devices answer in the
@@ -440,7 +440,9 @@ After the usual pairs, a heating base can send data to its devices:
   ppm = (known_ppm + 2000) * exp(-0.0000451 * (raw - known_raw)) - 2000
   ```
 
-  Found by fitting. Typically 25 to 45 ppm off Netatmo's values between 500 and 1900 ppm. The base probably does
+  Found by fitting. Typically 25 to 45 ppm off Netatmo's values between 500 and 1900 ppm. The rate differs a little between
+  modules: about 0.000046 and 0.000049 fitted two of them best. [L] So with a known value below 900 ppm, the formula gave
+  about 100 ppm too little above 1600 ppm. [C] The base probably does
   the real calculation, with calibration it keeps for each module. [L]
 - **Link levels:** Home Assistant uses -90, -76 and -60 dB as limits for low, medium, high and full. [P]
 - **Not sent by modules:** pressure and noise, which the base measures itself. The base's own readings do not appear
@@ -524,7 +526,7 @@ The most useful ones first:
 | **Valves and thermostats:** are room, target, demand and opening read correctly? ([heating](#7-heating-frames)) | frames of a known device, together with Netatmo's app, while its target changes and while it heats |
 | **Number `15`** of a heating base: the temperature of the heating water? ([poll with data](#poll-with-data)) | recording for a day, or the boiler settings in Netatmo's app of such a system |
 | **State of a valve**, byte 14: what is it, and does command `27` change it? ([valves](#radiator-valves)) | polls and valve frames from before and after the command, also with another value than 36 |
-| **CO2 without calibration:** can it be calculated from the constants of an indoor module? ([constants](#status-and-data-of-modules)) | constants of more modules, each with raw CO2 and the value in Netatmo's app at the same time |
+| **CO2 without calibration:** can offset and rate be calculated from the constants of an indoor module? ([constants](#status-and-data-of-modules)) | constants of more modules, each with raw CO2 and the value in Netatmo's app at the same time |
 | **Pairing:** which frames, and is it at 869.8 MHz in Europe? ([pairing](#pairing)) | recording there while adding a module, changing its batteries or restarting the base |
 | **Sync word and station byte:** random, or made from the MAC address? Do they change after pairing again? ([addresses](#4-addresses)) | both for more stations with known MAC address, and before and after pairing |
 | **`AA` in a poll:** why do some bases send it, and others a level in dB? ([poll](#poll-of-the-base)) | polls of more bases with known age and firmware |
