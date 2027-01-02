@@ -365,7 +365,7 @@ Offsets within the data. Main values, `0E`:
 | 7-8 | room temperature as the valve sees it, 0.01 °C [L] |
 | 9-10 | target temperature, 0.1 °C [L] |
 | 11-12 | temperature at the valve, 0.1 °C: up to 4 °C more near a hot radiator [L] |
-| 13 | heating demand in %: 0, 40, 85, 88 and 100 seen: 100 with the room 0.2 to 0.5 °C below its target, 40 also with the room at its target [L] |
+| 13 | heating demand in %: 0, 40, 85, 88 and 100 seen: 100 with the room 0.1 to 1.3 °C below its target, 40 also with the room at its target [L] |
 | 14 | `10` or `00`, a state of the system: unknown. It can change and return within minutes, in each valve at another time, once right after the command `27` of the base, see below. Not simply "boiler on": with a demand of 100, one system had `10` and another `00`. Bit `08` of byte 3 in block `20` is its opposite: `10` with `10`, and `18`, `1C` or `08` with `00`; it can change a few frames earlier or later [L] |
 | 15-16 | number from the base, the same for all valves, see the poll below |
 | 17-18 | temperature of the room, 0.01 °C [L]: the average of two valves in the same room [C] |
@@ -376,7 +376,7 @@ without demand was 20 to 22 % open with a demand of 40, and so were four others.
 fully open. [L] Bytes 7-8 are the opening in 0.1 %: 200, 225 and 1000 where the position gives 20.0,
 22.5 and 100.0 %. [C] One valve, 4.5 % open without demand, always had `00 D0` there: unknown. Bytes 9-12 only changed together with the ends: unknown.
 
-**Battery `30`:** bytes 1-2 (2869 to 3459) and 3-4 (1835 to 2576) are probably the voltage of two cells in mV, idle and
+**Battery `30`:** bytes 1-2 (2869 to 3459) and 3-4 (1814 to 2576) are probably the voltage of two cells in mV, idle and
 with the motor running. Byte 5 grows with the difference, like an internal resistance. [L]
 
 **Pages `1F`:** `01`, page number, four bytes equal in the whole system, four bytes of the page. The last ones differ
