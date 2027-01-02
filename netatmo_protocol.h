@@ -296,6 +296,10 @@ bool netatmo_raw_row_due(NetatmoPollRows* rows, const NetatmoReading* reading, u
  * and one at least every 5 minutes. */
 bool netatmo_heating_row_due(NetatmoPollRows* rows, const NetatmoReading* reading, uint32_t time);
 
+/* Whether an undocumented frame looks like one of a module: all recorded ones have 7D in byte 5 and
+ * then a signal level, which is below 0 dB.  Noise and shifted copies of other frames do not. */
+bool netatmo_looks_like_module(const NetatmoReading* reading);
+
 /* A status frame, the heartbeat of a module, only tells that the module exists.  So the first ones
  * are saved, until a full frame comes, which has all of it.  More than one, as the signal level of
  * such a short frame is often far too low.  Later only with an unusual byte 5, as often as a poll. */

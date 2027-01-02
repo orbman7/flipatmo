@@ -15,7 +15,8 @@ those do not say. If a decision here changes, update it in the same commit.
 - Minimal screens (128x64): few words, the symbols from `app_draw.c`, the same look everywhere.
 - Hide or ignore doubtful data: a device is listed only after a second frame or a full reading, and
   frames with impossible values are dropped.
-- Save what is not understood yet as raw frames in the CSV, but limit how often.
+- Save what is not understood yet as raw frames in the CSV, but limit how often. A frame that does
+  not look like one of a module waits until its ID comes again, except at the research frequencies.
 - The history report holds 48 devices (`NETATMO_REPORT_MAX`) because of memory.
 - Raw frames of wind gauges are saved only until it is known how gusts are sent. Then remove that
   (TODO in `netatmo_protocol.c`), and remind the user of it before a release.

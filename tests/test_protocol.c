@@ -539,6 +539,18 @@ static void test_raw_band(void) {
     r.raw[9]--;
     assert(netatmo_raw_row_due(&rows, &r, 15000) && !netatmo_raw_row_due(&rows, &r, 314000));
     assert(netatmo_raw_row_due(&rows, &r, 315000));
+
+    /* Noise has another byte 5, or a signal level above 0 dB, or is too short to have one. */
+    r = sink.first;
+    assert(netatmo_looks_like_module(&r));
+    r.raw[6] = 47;
+    assert(!netatmo_looks_like_module(&r));
+    r.raw[6] = (uint8_t)-83;
+    r.raw[5] = 0x04;
+    assert(!netatmo_looks_like_module(&r));
+    r.raw[5] = 0x7d;
+    r.raw[0] = 4;
+    assert(!netatmo_looks_like_module(&r));
 }
 
 int main(void) {

@@ -215,6 +215,9 @@ devices send too often to save everything:
   content of the polls, mostly of unknown meaning.
 - **Heartbeats of modules**: only until the first full reading, and at most 3. They show that a
   module was near when you passed it quickly. Trends and history report leave them out.
+- **Unknown frames**: at once if they look like one of a module, otherwise only when the same ID is
+  received a second time, as noise sometimes passes the checksum by chance. The first frame is then
+  saved too, after later rows but with its own time.
 - **At the research frequencies**, such as 869.4 MHz: a row for each frame that differs from the
   last one of that device, and at least one every 5 minutes. The `raw` column has the sync word
   and the whole frame.

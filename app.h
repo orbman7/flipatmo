@@ -41,6 +41,7 @@
 
 /* Readings that could not be saved yet, e.g. while the file is copied over USB */
 #define CSV_WAITING_MAX   32
+#define CSV_HELD_MAX      4
 #define CSV_RETRY_MS      3000
 #define CSV_LATE_MS       2000 /* tell the user from then on */
 #define CSV_SETTINGS_SIZE 96
@@ -268,6 +269,9 @@ typedef struct {
     uint32_t csv_rows; /* written since the app started */
     CsvRow csv_waiting[CSV_WAITING_MAX]; /* oldest first */
     uint8_t csv_waiting_count;
+    /* Frames that may be noise, until their device is heard again; newest first, line NULL =
+     * unused.  Used by the app thread only. */
+    CsvRow csv_held[CSV_HELD_MAX];
     FuriThread* csv_thread; /* saves them */
     volatile bool csv_running;
     FuriMutex* sd_mutex; /* held while a CSV file is open; taken before `mutex` */

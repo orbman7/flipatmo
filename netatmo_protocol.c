@@ -516,6 +516,11 @@ bool netatmo_raw_row_due(NetatmoPollRows* rows, const NetatmoReading* reading, u
     return true;
 }
 
+bool netatmo_looks_like_module(const NetatmoReading* reading) {
+    const uint8_t* b = reading->raw;
+    return b[0] >= NETATMO_LEN_STATUS && b[5] == 0x7d && (int8_t)b[6] <= 0;
+}
+
 bool netatmo_status_row_due(
     uint8_t* saved,
     NetatmoPollRows* rows,

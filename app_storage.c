@@ -522,6 +522,8 @@ void csv_stop(App* app) {
     furi_thread_free(app->csv_thread);
     while(app->csv_waiting_count)
         csv_drop(app, 0);
+    for(uint8_t i = 0; i < CSV_HELD_MAX; ++i)
+        free(app->csv_held[i].line);
 }
 
 /* Sets the time of a row, also as text for its first column. */
@@ -547,6 +549,24 @@ static void csv_queue(App* app, const CsvRow* row) {
     app->csv_waiting[app->csv_waiting_count++] = *row;
     furi_mutex_release(app->mutex);
     csv_wake(app);
+}
+
+/* Keep a row that may be noise, in place of the oldest one. */
+static void csv_hold(App* app, const CsvRow* row) {
+    free(app->csv_held[CSV_HELD_MAX - 1].line);
+    memmove(&app->csv_held[1], &app->csv_held[0], (CSV_HELD_MAX - 1) * sizeof(CsvRow));
+    app->csv_held[0] = *row;
+}
+
+/* The device was heard again, so it is real: save what was kept of it. */
+static void csv_release(App* app, uint32_t id) {
+    for(uint8_t i = CSV_HELD_MAX; i-- > 0;) {
+        CsvRow* row = &app->csv_held[i];
+        if(!row->line || row->id != id) continue;
+        row->tick = furi_get_tick(); /* waits only from now on */
+        csv_queue(app, row);
+        row->line = NULL;
+    }
 }
 
 /* The settings that decide what is saved.  No commas: they separate the columns. */
@@ -590,7 +610,8 @@ void csv_append_settings(App* app) {
 }
 
 /* Add a full or undocumented frame to today's CSV file, or now and then one of a base station,
- * heating module or rain gauge, or the first heartbeats of a module. */
+ * heating module or rain gauge, or the first heartbeats of a module.  An undocumented frame that
+ * does not look like one of a module may be noise: it is only saved once its device is listed. */
 void csv_append(App* app, RxFrame* frame) {
     NetatmoReading* reading = &frame->reading;
     uint32_t cycle_ms = 0;
@@ -622,7 +643,13 @@ void csv_append(App* app, RxFrame* frame) {
         reading, time, ppm, cycle_ms, &counts, frame->rssi, bands[frame->channel].name, line, size);
     if(ok) {
         row.line = strdup(line);
-        csv_queue(app, &row);
+        if(reading->kind == NetatmoKindOther && !reading->raw_only &&
+           !netatmo_looks_like_module(reading) && !sensor_find(app, reading->id)) {
+            csv_hold(app, &row);
+        } else {
+            csv_release(app, reading->id);
+            csv_queue(app, &row);
+        }
     }
     free(line);
 }

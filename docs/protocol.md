@@ -456,7 +456,9 @@ After the usual pairs, a heating base can send data to its devices:
 2. Do not wait for a certain sync word. Look at every bit position for 12 to 16 preamble bits, any 16 bits,
    and a plausible `LEN`, then check the CRC. Known lengths first.
 3. Once a station's sync word is known, accept it also with less preamble and other lengths.
-4. A 16-bit CRC lets noise pass now and then. Ignore impossible values, and new IDs until heard twice.
+4. A 16-bit CRC lets noise pass now and then. Ignore impossible values, and new IDs until heard twice. A good sign of a
+   real module, even if its blocks are unknown: `7D` in byte 5 and a negative level in byte 6. None of ten false
+   devices here had both. [C]
 5. Data frames have long runs of zeros, where receivers lose a bit. If the CRC fails, insert a single zero into
    each long run and test again.
 6. Keep automatic frequency correction off, as these runs pull it away.
