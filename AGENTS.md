@@ -44,8 +44,9 @@ clear as possible, and always up to date:
 - Never present a guess about the protocol as a fact.
 - **Privacy:** the repository is public. No real device IDs, serial numbers, sync words, MAC
   addresses, names, places or recordings in code, tests, documents, screenshots or commit messages.
-  Invent IDs, as in the tests. Recordings belong in `captures/`, which git ignores; the user keeps
-  them and private notes about unknown devices, so ask for them when needed.
+  Invent IDs, as in the tests.
+- **Recordings** and private notes are in the owner's private repository `orbman7/captures`. If you have
+  access, read its `netatmo/README.md` before analysing recordings. Otherwise ask the user.
 
 ## Code
 
