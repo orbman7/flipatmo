@@ -216,8 +216,7 @@ devices send too often to save everything:
 - **Heartbeats of modules**: only until the first full reading, and at most 3. They show that a
   module was near when you passed it quickly. Trends and history report leave them out.
 - **Unknown frames**: at once if they look like one of a module, otherwise only when the same ID is
-  received a second time, as noise sometimes passes the checksum by chance. The first frame is then
-  saved too, after later rows but with its own time.
+  received a second time, see [below](#how-noise-is-filtered).
 - **At the research frequencies**, such as 869.4 MHz: a row for each frame that differs from the
   last one of that device, and at least one every 5 minutes. The `raw` column has the sync word
   and the whole frame.
@@ -228,6 +227,21 @@ devices send too often to save everything:
 one frame. In rows of base stations and heartbeats, `rssi_dbm` is often far too low, because their short
 frames can fall between two measurements. Compare only the rows with readings. The screens are less
 affected, as they show the best of the last three frames.
+
+#### How noise is filtered
+
+Noise, or a known frame read some bits too early or too late, sometimes passes the checksum by chance and looks
+like a new device. So the app is careful, which matters when you analyse the files:
+
+- **Never saved:** frames with an impossible value, such as a battery of 49 V.
+- **Held back:** an unknown frame that does not look like one of a module, until the same ID comes again. Then
+  both are saved, the first one after later rows but with its own time. Up to four frames wait, and they
+  are lost when the app closes. So a missing row does not prove that nothing was received.
+- **Saved at the first frame:** everything that could be decoded, except heartbeats, and base stations
+  without data in their polls. Noise is unlikely there, but a device with a single row is not certain.
+- **Not filtered:** the research frequencies.
+- **Repaired:** the receiver sometimes loses a zero bit in a long frame of a known station. The app puts it back if
+  the checksum is then right. Such rows are not marked.
 
 ### Trends and history
 
