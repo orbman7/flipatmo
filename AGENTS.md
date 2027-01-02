@@ -45,8 +45,9 @@ clear as possible, and always up to date:
 - **Privacy:** the repository is public. No real device IDs, serial numbers, sync words, MAC
   addresses, names, places or recordings in code, tests, documents, screenshots or commit messages.
   Invent IDs, as in the tests.
-- **Recordings** and private notes are in the owner's private repository `orbman7/captures`. If you have
-  access, read its `netatmo/README.md` before analysing recordings. Otherwise ask the user.
+- **Recordings** and private notes are in the owner's private repository `orbman7/captures`, with detailed
+  ideas on the open questions in `netatmo/hypotheses.md`. If you have access, follow its `AGENTS.md` and read
+  `netatmo/README.md` before analysing recordings. Otherwise ask the user.
 
 ## Code
 
