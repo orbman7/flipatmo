@@ -443,7 +443,9 @@ After the usual pairs, a heating base can send data to its devices:
   Found by fitting. Typically 25 to 45 ppm off Netatmo's values between 500 and 1900 ppm. The best rate was not
   constant: for two modules over ten days, it was between 0.000044 and 0.000049. [C] So far from the known value, the
   formula can be wrong by 100 ppm or more. The base probably does the real calculation, with calibration it keeps for
-  each module. [L]
+  each module. [L] It can change: once, after values far below fresh air, all values of a module moved up by 35 to 40 ppm. [L]
+- **Comparing CO2:** the values in Netatmo's exports follow the raw values about 4 to 8 minutes later. [C] Compare
+  at a steady level, or shift the times.
 - **Link levels:** Home Assistant uses -90, -76 and -60 dB as limits for low, medium, high and full. [P]
 - **Not sent by modules:** pressure and noise, which the base measures itself. The base's own readings do not appear
   on the radio. [C]
@@ -463,6 +465,9 @@ After the usual pairs, a heating base can send data to its devices:
    were such copies of known ones. [C] Signs of one bit too late: length `0C` or `14` (twice `06` and `0A`), and `FB` where `7D`
    should be. Shift the frame by one to seven bits and test the CRC again before looking for a new device.
 8. With the cycle known, a receiver can sleep between the slots, and longer gaps can be recognised as lost frames.
+9. Measure the signal strength during the frame. Polls and status frames last only about 1 ms, so a value read at intervals can
+   miss them and show noise: about -105 dBm for a base that was less than half a metre away. [C] Longer data
+   frames gave steady values.
 
 CC1101 registers that work are in [`app_radio.c`](../app_radio.c), the decoder in
 [`netatmo_protocol.c`](../netatmo_protocol.c). The latter has no Flipper code and also runs on a PC.

@@ -221,6 +221,11 @@ devices send too often to save everything:
 - **Settings that decide what is saved**: a row of type `Radio` without an ID when the app starts,
   every hour and after a change, such as `listening at 869.0 MHz; bases hidden; 2 blocked`.
 
+`link_db` is how well the module hears its base, and `rssi_dbm` how well the Flipper received that
+one frame. In rows of base stations and heartbeats, `rssi_dbm` is often far too low, because their short
+frames can fall between two measurements. Compare only the rows with readings. The screens are less
+affected, as they show the best of the last three frames.
+
 ### Trends and history
 
 Both are made from the CSV files, so they only cover times when the app was open.
@@ -256,7 +261,13 @@ reference point. Do this once for each indoor module, in Config or with Left on 
 After that, the app repeats the calibration by itself: when values fall below 430 ppm, and after
 7 days if the room was aired. This weekly correction lowers the values by 20 ppm at most, in case the
 app was not open during an airing. With a good reference point, values are typically 25 to 45 ppm off
-those of Netatmo.
+those of Netatmo, and more at high levels.
+
+If they differ more, check these first:
+
+- **The level is changing:** Netatmo shows its values some minutes later. Compare when it is steady.
+- **The room was not aired well enough** before a fresh air calibration, or **Netatmo has adjusted its own
+  values** since. Enter the current ppm value again.
 
 ## Protocol
 
